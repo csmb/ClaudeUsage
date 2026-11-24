@@ -88,6 +88,78 @@ extension UsageDataPoint {
     }
 }
 
+// MARK: - Per-surface stack (7 Day "By surface" chart)
+
+/// One surface's share of one history point, in percent of the weekly limit.
+struct SurfaceSlice: Identifiable, Equatable {
+    /// "<bucket index>-<key>": depends only on the data, never on the clock,
+    /// because Swift Charts keeps views for every identity it has seen.
+    let id:        String
+    let timestamp: Date
+    let key:       String
+    let value:     Double
+}
+
+enum SurfaceStack {
+
+    /// Bucket length for downsampling. Buckets are aligned to absolute time.
+    static let bucket: TimeInterval = 1800
+
+    private static let knownOrder = ["claude_code", "chat", "cowork", "claude_duet", "other"]
+
+    private static let shortNames = [
+        "claude_code": "Code", "chat": "Chats", "cowork": "Cowork",
+        "claude_duet": "Duet", "other": "Other",
+    ]
+
+    /// Known surfaces in a fixed order, then unknown ones alphabetically.
+    static func ordered(_ keys: some Sequence<String>) -> [String] {
+        let unique = Set(keys)
+        return knownOrder.filter(unique.contains) + unique.subtracting(knownOrder).sorted()
+    }
+
+    static func displayName(for key: String, in breakdown: SevenDayBreakdown?) -> String {
+        if let row = breakdown?.rows.first(where: { $0.key == key }) { return row.displayName }
+        return key.split(separator: "_").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+    }
+
+    static func shortName(for key: String, in breakdown: SevenDayBreakdown?) -> String {
+        shortNames[key] ?? displayName(for: key, in: breakdown)
+    }
+
+    /// share / sum(shares) × sevenDayPct for each surface of each kept point.
+    /// Keeps the last point per bucket; skips points without shares or a total.
+    static func slices(from points: [UsageDataPoint], since: Date) -> [SurfaceSlice] {
+        var lastInBucket: [Int: UsageDataPoint] = [:]
+        for p in points where p.timestamp >= since && p.sevenDayPct != nil && p.surfaceShares != nil {
+            let b = bucketIndex(p.timestamp)
+            if let existing = lastInBucket[b], existing.timestamp > p.timestamp { continue }
+            lastInBucket[b] = p
+        }
+        let keys = ordered(lastInBucket.values.flatMap { $0.surfaceShares!.keys })
+
+        return lastInBucket.sorted { $0.key < $1.key }.flatMap { b, p -> [SurfaceSlice] in
+            let shares = p.surfaceShares!
+            let sum = shares.values.reduce(0, +)
+            return keys.map { key in
+                let share = shares[key] ?? 0
+                let value = sum > 0 ? share / sum * p.sevenDayPct! : 0
+                return SurfaceSlice(id: "\(b)-\(key)", timestamp: p.timestamp, key: key, value: value)
+            }
+        }
+    }
+
+    /// Rows with a non-zero share, in stack order.
+    static func legend(_ breakdown: SevenDayBreakdown) -> [SurfaceRow] {
+        let rows = breakdown.rows.filter { $0.percent > 0 }
+        return ordered(rows.map(\.key)).compactMap { key in rows.first { $0.key == key } }
+    }
+
+    private static func bucketIndex(_ date: Date) -> Int {
+        Int(floor(date.timeIntervalSinceReferenceDate / bucket))
+    }
+}
+
 // MARK: - Cached Snapshot
 
 struct CachedUsage: Codable {

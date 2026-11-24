@@ -115,3 +115,85 @@ struct HistoryShareTests {
         #expect(points[0].sevenDayPct == 5)
     }
 }
+
+// MARK: - Task 3: SurfaceStack
+
+let liveShares: [String: Double] = ["claude_code": 8, "chat": 13, "cowork": 12, "claude_duet": 67, "other": 0]
+
+func point(_ t: TimeInterval, pct: Double?, shares: [String: Double]?) -> UsageDataPoint {
+    UsageDataPoint(id: UUID(), timestamp: Date(timeIntervalSinceReferenceDate: t),
+                   fiveHourPct: nil, sevenDayPct: pct, sevenDayOpusPct: nil, surfaceShares: shares)
+}
+
+let distantPast = Date(timeIntervalSinceReferenceDate: 0)
+
+struct SurfaceStackTests {
+
+    @Test func liveShares_stackToWeeklyTotal() {
+        let slices = SurfaceStack.slices(from: [point(1_000_000, pct: 7, shares: liveShares)], since: distantPast)
+        let v = Dictionary(uniqueKeysWithValues: slices.map { ($0.key, $0.value) })
+        #expect(abs(v["claude_duet"]! - 4.69) < 0.001)
+        #expect(abs(v["chat"]! - 0.91) < 0.001)
+        #expect(abs(v["cowork"]! - 0.84) < 0.001)
+        #expect(abs(v["claude_code"]! - 0.56) < 0.001)
+        #expect(v["other"] == 0)
+        #expect(abs(slices.map(\.value).reduce(0, +) - 7) < 0.001)
+    }
+
+    @Test func sharesOff100_areNormalised() {
+        let slices = SurfaceStack.slices(from: [point(1_000_000, pct: 10, shares: ["chat": 51, "cowork": 50])], since: distantPast)
+        #expect(abs(slices.map(\.value).reduce(0, +) - 10) < 1e-9)
+    }
+
+    @Test func zeroShares_giveZeroValues() {
+        let zeros = liveShares.mapValues { _ in 0.0 }
+        let slices = SurfaceStack.slices(from: [point(1_000_000, pct: 3, shares: zeros)], since: distantPast)
+        #expect(!slices.isEmpty)
+        #expect(slices.allSatisfy { $0.value == 0 && !$0.value.isNaN })
+    }
+
+    @Test func pointsWithoutShares_areSkipped() {
+        let pts = [point(1800 * 10, pct: 1, shares: liveShares),
+                   point(1800 * 11, pct: 2, shares: nil),
+                   point(1800 * 12, pct: 3, shares: liveShares)]
+        let times = Set(SurfaceStack.slices(from: pts, since: distantPast).map(\.timestamp.timeIntervalSinceReferenceDate))
+        #expect(times == Set<TimeInterval>([1800 * 10, 1800 * 12]))
+    }
+
+    @Test func lastPointPerBucket_isKept() {
+        let pts = [point(1800 * 10 + 60, pct: 1, shares: liveShares),
+                   point(1800 * 10 + 900, pct: 2, shares: liveShares)]
+        let times = Set(SurfaceStack.slices(from: pts, since: distantPast).map(\.timestamp.timeIntervalSinceReferenceDate))
+        #expect(times == Set<TimeInterval>([1800 * 10 + 900]))
+    }
+
+    @Test func bucketIDs_dontDependOnSince() {
+        let t0: TimeInterval = 1800 * 100
+        let pts = [point(t0, pct: 1, shares: liveShares), point(t0 + 2000, pct: 2, shares: liveShares)]
+        let a = SurfaceStack.slices(from: pts, since: Date(timeIntervalSinceReferenceDate: t0))
+        let b = SurfaceStack.slices(from: pts, since: Date(timeIntervalSinceReferenceDate: t0 - 3600))
+        #expect(a == b)
+        #expect(a.first?.id == "100-claude_code")
+    }
+
+    @Test func order_putsUnknownKeysLast_alphabetically() {
+        #expect(SurfaceStack.ordered(["other", "zeta", "chat", "claude_widget", "claude_code", "chat"])
+                == ["claude_code", "chat", "other", "claude_widget", "zeta"])
+    }
+
+    @Test func displayName_fallsBackToKey() throws {
+        let breakdown = try decodeUsage(liveUsageJSON).sevenDayBreakdown
+        #expect(SurfaceStack.displayName(for: "claude_widget", in: nil) == "Claude Widget")
+        #expect(SurfaceStack.displayName(for: "chat", in: breakdown) == "Chats")
+    }
+
+    @Test func shortName_usesFixedNames() {
+        #expect(SurfaceStack.shortName(for: "claude_duet", in: nil) == "Duet")
+        #expect(SurfaceStack.shortName(for: "claude_widget", in: nil) == "Claude Widget")
+    }
+
+    @Test func legend_dropsZeroRows_inOrder() throws {
+        let breakdown = try #require(try decodeUsage(liveUsageJSON).sevenDayBreakdown)
+        #expect(SurfaceStack.legend(breakdown).map(\.key) == ["claude_code", "chat", "cowork", "claude_duet"])
+    }
+}
