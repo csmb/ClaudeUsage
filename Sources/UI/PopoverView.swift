@@ -118,7 +118,14 @@ struct PopoverView: View {
                     window:      w,
                     now:         now,
                     chartData:   chartPoints(field: \.sevenDayPct, hours: 168),
-                    windowHours: 168
+                    windowHours: 168,
+                    surface:     (
+                        slices:    SurfaceStack.slices(
+                            from:  state.usageHistory,
+                            since: now.addingTimeInterval(-168 * 3600)
+                        ),
+                        breakdown: response.sevenDayBreakdown
+                    )
                 )
             }
             if let w = response.sevenDayOpus {
@@ -196,8 +203,17 @@ struct UsageCard: View {
     let chartData:     [(timestamp: Date, pct: Double)]
     let windowHours:   Double
     var showCountdown: Bool = true
+    /// Only the 7 Day card passes this; it enables the Total / By surface toggle.
+    var surface: (slices: [SurfaceSlice], breakdown: SevenDayBreakdown?)? = nil
 
     @Environment(\.colorScheme) private var colorScheme
+    @EnvironmentObject private var settings: AppSettings
+
+    private var canShowSurfaces: Bool { surface?.breakdown != nil }
+
+    private var showsSurfaces: Bool {
+        SevenDayChartMode.effective(saved: settings.sevenDayChartMode, hasBreakdown: canShowSurfaces) == .bySurface
+    }
 
     private var level: UtilizationLevel { UtilizationLevel(fraction: window.fraction) }
 
@@ -226,12 +242,32 @@ struct UsageCard: View {
                     .font(.subheadline)
                     .fontWeight(.medium)
                 Spacer()
+                if canShowSurfaces {
+                    Picker("", selection: $settings.sevenDayChartMode) {
+                        Text("Total").tag(SevenDayChartMode.total)
+                        Text("By surface").tag(SevenDayChartMode.bySurface)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .controlSize(.mini)
+                    .fixedSize()
+                }
                 Text("\(window.percent)%")
                     .font(.subheadline.monospacedDigit())
                     .foregroundColor(accentColor)
             }
 
-            usageChart
+            if showsSurfaces, let surface {
+                SurfaceChartView(
+                    slices:      surface.slices,
+                    breakdown:   surface.breakdown,
+                    domainStart: now.addingTimeInterval(-windowHours * 3600),
+                    domainEnd:   now,
+                    height:      60
+                )
+            } else {
+                usageChart
+            }
 
             if showCountdown {
                 HStack {
@@ -465,6 +501,215 @@ struct UsageChartView: View {
                     }
             }
         }
+    }
+}
+
+
+// MARK: - SurfaceChartView
+
+extension SurfaceStack {
+    private static let knownColors: [String: Color] = [
+        "claude_code": .teal, "chat": .blue, "cowork": .purple,
+        "claude_duet": .orange, "other": .gray,
+    ]
+    private static let spareColors: [Color] = [.pink, .indigo, .mint, .brown]
+
+    /// Fixed colours for known surfaces; unknown ones cycle through spares in
+    /// the order given, so pass keys through `ordered` first.
+    static func colors(for orderedKeys: [String]) -> [String: Color] {
+        var result: [String: Color] = [:]
+        var spare = 0
+        for key in orderedKeys {
+            if let c = knownColors[key] {
+                result[key] = c
+            } else {
+                result[key] = spareColors[spare % spareColors.count]
+                spare += 1
+            }
+        }
+        return result
+    }
+}
+
+/// The 7 Day card's "By surface" view: each surface's share of the weekly
+/// limit, stacked, plus a legend of the current split.
+struct SurfaceChartView: View {
+
+    let slices:      [SurfaceSlice]
+    let breakdown:   SevenDayBreakdown?
+    let domainStart: Date
+    let domainEnd:   Date
+    let height:      CGFloat
+
+    @State private var hoverTime: Date?
+
+    private var keys: [String] {
+        SurfaceStack.ordered(slices.map(\.key) + (breakdown?.rows.map(\.key) ?? []))
+    }
+
+    private var timestamps: [Date] {
+        var seen = Set<Date>()
+        return slices.map(\.timestamp).filter { seen.insert($0).inserted }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if timestamps.count < 2 {
+                Text("Collecting per-surface data. It fills in as the app polls.")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .frame(height: height)
+            } else {
+                chart.frame(height: height)
+            }
+            if let breakdown {
+                legend(breakdown)
+            }
+        }
+    }
+
+    private var chart: some View {
+        let keys = self.keys
+        let colors = SurfaceStack.colors(for: keys)
+        return Chart {
+            ForEach(slices) { s in
+                AreaMark(
+                    x: .value("Time", s.timestamp),
+                    y: .value("Usage %", s.value),
+                    stacking: .standard
+                )
+                .foregroundStyle(by: .value("Surface", s.key))
+                .interpolationMethod(.catmullRom)
+            }
+            if let t = hoverTime {
+                RuleMark(x: .value("Hover", t))
+                    .foregroundStyle(Color.secondary.opacity(0.3))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .annotation(position: .top, alignment: .center, spacing: 0) {
+                        Text(hoverText(at: t))
+                            .font(.caption2.monospacedDigit().bold())
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 2)
+                            .background(Color(NSColor.controlBackgroundColor))
+                            .cornerRadius(3)
+                            .shadow(color: .black.opacity(0.1), radius: 1)
+                    }
+            }
+        }
+        .chartForegroundStyleScale(domain: keys, range: keys.map { colors[$0] ?? .gray })
+        .chartLegend(.hidden)
+        .chartYScale(domain: 0...100)
+        .chartXScale(domain: domainStart...domainEnd)
+        .chartYAxis {
+            AxisMarks(values: [0, 50, 100]) { value in
+                AxisValueLabel {
+                    if let v = value.as(Int.self) {
+                        Text("\(v)%").font(.caption2)
+                    }
+                }
+                AxisGridLine().foregroundStyle(Color.secondary.opacity(0.2))
+            }
+        }
+        .chartXAxis {
+            AxisMarks(preset: .automatic, values: .automatic(desiredCount: 4)) { _ in
+                AxisValueLabel(format: .dateTime.month().day())
+                    .font(.caption2)
+                AxisGridLine().foregroundStyle(Color.secondary.opacity(0.2))
+            }
+        }
+        .chartOverlay { proxy in
+            GeometryReader { _ in
+                Rectangle()
+                    .fill(.clear)
+                    .contentShape(Rectangle())
+                    .onContinuousHover { phase in
+                        switch phase {
+                        case .active(let location):
+                            guard let date: Date = proxy.value(atX: location.x) else {
+                                hoverTime = nil
+                                return
+                            }
+                            hoverTime = timestamps.min {
+                                abs($0.timeIntervalSince(date)) < abs($1.timeIntervalSince(date))
+                            }
+                        case .ended:
+                            hoverTime = nil
+                        }
+                    }
+            }
+        }
+    }
+
+    /// "7% · Duet 4.7 · Chats 0.9 …" for the bucket at `t`.
+    private func hoverText(at t: Date) -> String {
+        let here = slices.filter { $0.timestamp == t }
+        let total = here.map(\.value).reduce(0, +)
+        let parts = here.filter { $0.value > 0 }.map {
+            "\(SurfaceStack.shortName(for: $0.key, in: breakdown)) \(String(format: "%.1f", $0.value))"
+        }
+        return (["\(Int(total.rounded()))%"] + parts).joined(separator: " · ")
+    }
+
+    private func legend(_ breakdown: SevenDayBreakdown) -> some View {
+        let colors = SurfaceStack.colors(for: keys)
+        return LegendLayout(spacing: 8, lineSpacing: 2) {
+            ForEach(SurfaceStack.legend(breakdown), id: \.key) { row in
+                HStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(colors[row.key] ?? .gray)
+                        .frame(width: 7, height: 7)
+                    Text("\(row.displayName) \(Int(row.percent))%")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+            }
+        }
+    }
+}
+
+/// Lays children out left to right, wrapping to a new line when full.
+struct LegendLayout: Layout {
+    var spacing: CGFloat
+    var lineSpacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
+        let width = rows.map(\.width).max() ?? 0
+        let height = rows.map(\.height).reduce(0, +) + lineSpacing * CGFloat(max(rows.count - 1, 0))
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in arrange(width: bounds.width, subviews: subviews) {
+            var x = bounds.minX
+            for i in row.indices {
+                let size = subviews[i].sizeThatFits(.unspecified)
+                subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + lineSpacing
+        }
+    }
+
+    private struct Row { var indices: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
+        var rows: [Row] = [Row()]
+        for i in subviews.indices {
+            let size = subviews[i].sizeThatFits(.unspecified)
+            let needed = rows[rows.count - 1].indices.isEmpty ? size.width : rows[rows.count - 1].width + spacing + size.width
+            if needed > width, !rows[rows.count - 1].indices.isEmpty {
+                rows.append(Row())
+            }
+            var row = rows[rows.count - 1]
+            row.width = row.indices.isEmpty ? size.width : row.width + spacing + size.width
+            row.height = max(row.height, size.height)
+            row.indices.append(i)
+            rows[rows.count - 1] = row
+        }
+        return rows
     }
 }
 

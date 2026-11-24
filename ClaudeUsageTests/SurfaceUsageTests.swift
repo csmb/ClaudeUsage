@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import SwiftUI
 @testable import Claude_Usage
 
 // MARK: - Fixtures
@@ -195,5 +196,24 @@ struct SurfaceStackTests {
     @Test func legend_dropsZeroRows_inOrder() throws {
         let breakdown = try #require(try decodeUsage(liveUsageJSON).sevenDayBreakdown)
         #expect(SurfaceStack.legend(breakdown).map(\.key) == ["claude_code", "chat", "cowork", "claude_duet"])
+    }
+}
+
+// MARK: - Task 4: chart mode + colours
+
+struct ChartModeTests {
+
+    @Test func effectiveMode_fallsBackToTotal_withoutBreakdown() {
+        #expect(SevenDayChartMode.effective(saved: .bySurface, hasBreakdown: false) == .total)
+        #expect(SevenDayChartMode.effective(saved: .bySurface, hasBreakdown: true) == .bySurface)
+        #expect(SevenDayChartMode.effective(saved: .total, hasBreakdown: true) == .total)
+    }
+
+    @Test func colors_mapKnownAndCycleUnknown() {
+        let c = SurfaceStack.colors(for: ["claude_code", "claude_duet", "a", "b", "c", "d", "e"])
+        #expect(c["claude_code"] == .teal)
+        #expect(c["claude_duet"] == .orange)
+        #expect(c["a"] == .pink)
+        #expect(c["e"] == .pink)
     }
 }

@@ -1,6 +1,17 @@
 import Foundation
 import Combine
 
+/// What the 7 Day card draws: one total line, or a stack per surface.
+enum SevenDayChartMode: String {
+    case total, bySurface
+
+    /// By surface needs a breakdown from the API; without one the card shows
+    /// Total but the saved choice is kept for when it comes back.
+    static func effective(saved: SevenDayChartMode, hasBreakdown: Bool) -> SevenDayChartMode {
+        hasBreakdown ? saved : .total
+    }
+}
+
 /// All user-configurable settings, backed by UserDefaults.
 /// Uses @Published + manual UserDefaults sync instead of @AppStorage,
 /// which only works correctly inside SwiftUI View types.
@@ -12,6 +23,10 @@ final class AppSettings: ObservableObject {
 
     @Published var pollIntervalOverride: Double {
         didSet { defaults.set(pollIntervalOverride, forKey: "pollIntervalOverride") }
+    }
+
+    @Published var sevenDayChartMode: SevenDayChartMode {
+        didSet { defaults.set(sevenDayChartMode.rawValue, forKey: "sevenDayChartMode") }
     }
 
     // MARK: - Notifications
@@ -36,6 +51,7 @@ final class AppSettings: ObservableObject {
 
     init() {
         pollIntervalOverride  = defaults.double(forKey: "pollIntervalOverride")
+        sevenDayChartMode     = SevenDayChartMode(rawValue: defaults.string(forKey: "sevenDayChartMode") ?? "") ?? .total
         notificationsEnabled  = defaults.object(forKey: "notificationsEnabled") as? Bool ?? true
         notify75              = defaults.object(forKey: "notify75") as? Bool ?? true
         notify90              = defaults.object(forKey: "notify90") as? Bool ?? true
