@@ -154,6 +154,11 @@ enum SurfaceStack {
         }
     }
 
+    /// "Duet 67%": short names keep the legend to a line or two.
+    static func legendLabel(_ row: SurfaceRow, in breakdown: SevenDayBreakdown?) -> String {
+        "\(shortName(for: row.key, in: breakdown)) \(Int(row.percent))%"
+    }
+
     /// Rows with a non-zero share, in stack order.
     static func legend(_ breakdown: SevenDayBreakdown) -> [SurfaceRow] {
         let rows = breakdown.rows.filter { $0.percent > 0 }

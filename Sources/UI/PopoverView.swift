@@ -666,7 +666,7 @@ struct SurfaceChartView: View {
                     RoundedRectangle(cornerRadius: 2)
                         .fill(colors[row.key] ?? .gray)
                         .frame(width: 7, height: 7)
-                    Text("\(row.displayName) \(Int(row.percent))%")
+                    Text(SurfaceStack.legendLabel(row, in: breakdown))
                         .font(.caption2)
                         .foregroundColor(.secondary)
                 }

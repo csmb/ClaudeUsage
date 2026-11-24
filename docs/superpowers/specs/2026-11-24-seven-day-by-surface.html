@@ -134,7 +134,7 @@ an axis value or identity must not change with the clock.
 - **Total:** exactly today's chart.
 - **By surface:** a stacked `AreaMark` chart with the same frame, height, 0/50/100
   y-axis and date x-axis as Total. Below it is a one-line legend: a colour
-  swatch, name and current share (e.g. "Claude Duet 67%") for each surface
+  swatch, short name and current share (e.g. "Duet 67%") for each surface
   with a share above 0. The countdown stays where it is.
 - **Hover (By surface):** a dashed rule at the nearest bucket and an annotation
   listing that bucket's total and each non-zero surface ("7% · Duet 4.7 · Chats 0.9 …"),
@@ -145,7 +145,7 @@ an axis value or identity must not change with the clock.
 - **Choice persists** in `UserDefaults` (`sevenDayChartMode`: `total` | `bySurface`),
   and defaults to `total`.
 
-Short names for the hover annotation: "Code", "Chats", "Cowork", "Duet", "Other".
+Short names for the legend and the hover annotation: "Code", "Chats", "Cowork", "Duet", "Other".
 Unknown keys use their display name.
 
 ### Demo mode

@@ -257,3 +257,13 @@ struct HoverAlignmentTests {
         #expect(SurfaceChartView.annotationAlignment(for: start.addingTimeInterval(900), in: domain) == .trailing)
     }
 }
+
+struct LegendLabelTests {
+
+    @Test func legendLabel_usesShortNames() throws {
+        let breakdown = try decodeUsage(liveUsageJSON).sevenDayBreakdown
+        #expect(SurfaceStack.legendLabel(SurfaceRow(key: "claude_duet", displayName: "Claude Duet", percent: 67), in: breakdown) == "Duet 67%")
+        #expect(SurfaceStack.legendLabel(SurfaceRow(key: "claude_code", displayName: "Claude Code", percent: 8), in: breakdown) == "Code 8%")
+        #expect(SurfaceStack.legendLabel(SurfaceRow(key: "chat", displayName: "Chats", percent: 13), in: breakdown) == "Chats 13%")
+    }
+}
