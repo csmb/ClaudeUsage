@@ -1,0 +1,94 @@
+<title>ClaudeUsage Proposals</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+/* Layout: single reading column; each proposal pairs prose with a popover mock in a macOS-style panel */
+:root{--bg:#f6f6f8;--fg:#1d1d24;--muted:#62636e;--panel:#fff;--line:#dfe0e6;--accent:#c96442;--ok:#2f9e5b;--warn:#d08a12;--crit:#d23b3b;
+--c1:#c96442;--c2:#3b7dd8;--c3:#8a5cd0;--c4:#2f9e8f;--c5:#9a9aa5;
+--display:"Space Grotesk",system-ui,sans-serif;--body:Inter,system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15151a;--fg:#ececf1;--muted:#9a9ba8;--panel:#1f1f26;--line:#33343d;--accent:#e07d5c;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#15151a;--fg:#ececf1;--muted:#9a9ba8;--panel:#1f1f26;--line:#33343d;--accent:#e07d5c;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);line-height:1.55}
+.wrap{max-width:760px;margin:0 auto;padding-block:40px 64px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:36px}
+h1,h2{font-family:var(--display);text-wrap:balance;margin:0}
+h1{font-size:2rem}h2{font-size:1.3rem}
+p{margin:0;max-width:65ch}.muted{color:var(--muted)}
+code{font-family:var(--mono);font-size:.85em}
+section{display:grid;gap:14px}
+.tag{font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);font-weight:600}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;font-family:var(--mono);font-size:.78rem;margin:0}
+.pop{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;max-width:340px;display:grid;gap:12px;box-shadow:0 6px 24px rgba(0,0,0,.08)}
+.row{display:grid;gap:4px}.row .h{display:flex;justify-content:space-between;font-size:.85rem;font-variant-numeric:tabular-nums}
+.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;display:flex}.bar i{display:block;height:100%}
+.small{font-size:.75rem;color:var(--muted)}
+.legend{display:grid;grid-template-columns:1fr auto auto;gap:2px 12px;font-size:.8rem;font-variant-numeric:tabular-nums}
+.dot{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}
+.menubar{display:inline-flex;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px 10px;font-family:var(--mono);font-size:.8rem}
+table{border-collapse:collapse;font-size:.85rem;width:100%}td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.tw{overflow-x:auto}
+</style>
+<div class="wrap">
+<header style="display:grid;gap:10px">
+<span class="tag">ClaudeUsage · proposals</span>
+<h1>Matching Claude's own usage page</h1>
+<p class="muted">The app reads three fields from <code>/api/oauth/usage</code>. I fetched the live response today (Nov 24, 2026). It now carries much more, including the same breakdown claude.ai shows under Settings → Usage. The fields are undocumented, so every proposal below decodes them leniently and falls back to today's UI.</p>
+</header>
+
+<section>
+<h2>What the endpoint returns now</h2>
+<div class="tw"><table>
+<tr><th>Field</th><th>Today's value (your account)</th><th>App uses it?</th></tr>
+<tr><td><code>five_hour</code>, <code>seven_day</code></td><td>2%, 7%</td><td>Yes</td></tr>
+<tr><td><code>seven_day_opus</code></td><td><code>null</code>, plus new null <code>seven_day_sonnet</code> / <code>_cowork</code></td><td>Yes, but it is now always empty</td></tr>
+<tr><td><code>limits[]</code></td><td>session 2%, weekly_all 7%, weekly_scoped "Fable" 0% (allowance 50% of weekly). Each has <code>severity</code> and <code>is_active</code></td><td>No</td></tr>
+<tr><td><code>seven_day_breakdown.rows</code></td><td>Duet 67%, Chats 13%, Cowork 12%, Claude Code 8%, Other 0% of this week's use</td><td>No</td></tr>
+<tr><td><code>spend</code> / <code>extra_usage</code></td><td>Usage credits $0 of $60, off (<code>out_of_credits</code>)</td><td>No</td></tr>
+<tr><td>~25 codenamed keys, <code>pace</code>, <code>indicator</code></td><td>All <code>null</code></td><td>Ignore for now</td></tr>
+</table></div>
+</section>
+
+<section>
+<span class="tag">Proposal A · recommended first</span>
+<h2>Drive the cards from <code>limits[]</code></h2>
+<p>Replace the hard-coded 5h / 7d / Opus cards with one card per entry in <code>limits</code>. Scoped limits like the Fable weekly cap appear automatically, and the dead Opus card disappears. Use the server's <code>severity</code> for color when present and keep the local thresholds as a fallback. History would key on <code>kind</code> + scope name instead of the three fixed columns.</p>
+<div class="pop">
+<div class="row"><div class="h"><b>Current session</b><span>2%</span></div><div class="bar"><i style="width:2%;background:var(--ok)"></i></div><span class="small">Resets in 1h 17m</span></div>
+<div class="row"><div class="h"><b>Weekly · all models</b><span>7%</span></div><div class="bar"><i style="width:7%;background:var(--ok)"></i></div><span class="small">Resets Sat 4:00 AM</span></div>
+<div class="row"><div class="h"><b>Weekly · Fable</b><span>0%</span></div><div class="bar"><i style="width:0%"></i></div><span class="small">Capped at 50% of your weekly limit · Resets Sat 4:00 AM</span></div>
+</div>
+</section>
+
+<section>
+<span class="tag">Proposal B</span>
+<h2>Where this week went</h2>
+<p>Add a stacked bar from <code>seven_day_breakdown</code> under the weekly card: share of usage by surface (Claude Code, Chats, Cowork, Duet, Other). Each row's <code>percent_of_limit</code> gives the same split in quota points. It answers the question this app can't answer today: Claude Code is only 8% of your week, and Duet is two-thirds of it.</p>
+<div class="pop">
+<div class="row"><div class="h"><b>This week by surface</b><span class="small">since Sun</span></div>
+<div class="bar" style="height:10px"><i style="width:67%;background:var(--c1)"></i><i style="width:13%;background:var(--c2)"></i><i style="width:12%;background:var(--c3)"></i><i style="width:8%;background:var(--c4)"></i></div></div>
+<div class="legend">
+<span><span class="dot" style="background:var(--c1)"></span>Claude Duet</span><span>67%</span><span class="muted">5 pts</span>
+<span><span class="dot" style="background:var(--c2)"></span>Chats</span><span>13%</span><span class="muted">1 pt</span>
+<span><span class="dot" style="background:var(--c3)"></span>Cowork</span><span>12%</span><span class="muted">1 pt</span>
+<span><span class="dot" style="background:var(--c4)"></span>Claude Code</span><span>8%</span><span class="muted">0 pts</span>
+</div></div>
+</section>
+
+<section>
+<span class="tag">Proposal C</span>
+<h2>Usage credits line</h2>
+<p>When the plan limit is hit, credits take over. Show a one-line footer from <code>spend</code>: amount used of the cap, and why it's off (<code>disabled_reason</code>). Hide it when <code>spend</code> is null. Optionally notify when <code>spend.severity</code> rises, as the app already does for windows.</p>
+<div class="pop"><div class="row"><div class="h"><b>Usage credits</b><span>$0.00 / $60.00</span></div><span class="small">Off: out of credits</span></div></div>
+</section>
+
+<section>
+<span class="tag">Proposal D</span>
+<h2>Menu bar shows the limit that binds</h2>
+<p>Today the menu bar always shows 5h and 7d. Instead, lead with whichever limit has <code>is_active: true</code> (right now that's the weekly limit), or the highest severity. Settings keeps a "show both" option.</p>
+<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center"><span class="menubar">5h 2% · 7d 7%</span><span class="muted">→</span><span class="menubar">Wk 7%</span></div>
+</section>
+
+<section>
+<h2>Notes</h2>
+<p>A and B change the history file's shape, so they need a migration or a fresh file. The <code>pace</code> and <code>indicator</code> fields look like a future "on track / ahead of pace" signal; leave room for it but don't build on it until they're filled in. Sources: the live API response, and third-party guides confirming that Chats, Cowork and Claude Code draw on one shared pool. I didn't find any Anthropic documentation for these fields.</p>
+</section>
+</div>
