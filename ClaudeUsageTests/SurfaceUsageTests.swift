@@ -148,9 +148,15 @@ struct SurfaceStackTests {
 
     @Test func zeroShares_giveZeroValues() {
         let zeros = liveShares.mapValues { _ in 0.0 }
-        let slices = SurfaceStack.slices(from: [point(1_000_000, pct: 3, shares: zeros)], since: distantPast)
+        let slices = SurfaceStack.slices(from: [point(1_000_000, pct: 0, shares: zeros)], since: distantPast)
         #expect(!slices.isEmpty)
         #expect(slices.allSatisfy { $0.value == 0 && !$0.value.isNaN })
+    }
+
+    @Test func zeroShares_withUsage_areSkipped() {
+        let zeros = liveShares.mapValues { _ in 0.0 }
+        let pts = [point(1800 * 10, pct: 3, shares: zeros), point(1800 * 11, pct: 3, shares: [:])]
+        #expect(SurfaceStack.slices(from: pts, since: distantPast).isEmpty)
     }
 
     @Test func pointsWithoutShares_areSkipped() {
@@ -237,5 +243,17 @@ struct DemoSurfaceTests {
             let again = DemoData.snapshot(for: scenario, now: now)
             #expect(again.history.map(\.surfaceShares) == snap.history.map(\.surfaceShares))
         }
+    }
+}
+
+// MARK: - Final review fixes
+
+struct HoverAlignmentTests {
+
+    @Test func annotation_opensAwayFromTheNearestEdge() {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let domain = start...start.addingTimeInterval(1000)
+        #expect(SurfaceChartView.annotationAlignment(for: start.addingTimeInterval(100), in: domain) == .leading)
+        #expect(SurfaceChartView.annotationAlignment(for: start.addingTimeInterval(900), in: domain) == .trailing)
     }
 }

@@ -128,10 +128,15 @@ enum SurfaceStack {
     }
 
     /// share / sum(shares) × sevenDayPct for each surface of each kept point.
-    /// Keeps the last point per bucket; skips points without shares or a total.
+    /// Keeps the last point per bucket; skips points without shares or a total,
+    /// and points whose shares are all 0 while the week has usage.
     static func slices(from points: [UsageDataPoint], since: Date) -> [SurfaceSlice] {
         var lastInBucket: [Int: UsageDataPoint] = [:]
         for p in points where p.timestamp >= since && p.sevenDayPct != nil && p.surfaceShares != nil {
+            // No shares but some usage means the split is unknown, not zero:
+            // drawing it as 0 would put the stack under the Total line.
+            let sum = p.surfaceShares!.values.reduce(0, +)
+            if sum == 0 && p.sevenDayPct! > 0 { continue }
             let b = bucketIndex(p.timestamp)
             if let existing = lastInBucket[b], existing.timestamp > p.timestamp { continue }
             lastInBucket[b] = p

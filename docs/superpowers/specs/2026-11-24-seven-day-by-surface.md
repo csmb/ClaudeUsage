@@ -1,6 +1,6 @@
 # 7 Day chart: Total / By surface
 
-**Status:** draft for review · 2026-11-24
+**Status:** shipped · 2026-11-24
 **Mockup:** Option 2 in `docs/superpowers/specs/2026-11-24-popover-mockups.html`
 
 ## Goal
@@ -70,7 +70,10 @@ value(surface) = share(surface) / sum(all shares) × sevenDayPct
 
 Normalising by the sum (not 100) makes the stack's top land exactly on the
 Total line, even when the rounded shares add up to 99 or 101. If the shares sum
-to 0, which happens right after a weekly reset, every surface is 0.
+to 0 while the week's usage is also 0 (right after a weekly reset), every
+surface is 0. If the shares sum to 0 but there is usage, the split is unknown,
+so that point is skipped like one without shares. Drawing it as 0 would put
+the stack under the Total line.
 
 Points without shares (logged before this feature, or while the API omitted the
 breakdown) are left out of the stacked chart. During the first week the stack

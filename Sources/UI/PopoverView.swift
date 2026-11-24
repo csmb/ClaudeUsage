@@ -586,7 +586,7 @@ struct SurfaceChartView: View {
                 RuleMark(x: .value("Hover", t))
                     .foregroundStyle(Color.secondary.opacity(0.3))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    .annotation(position: .top, alignment: .center, spacing: 0) {
+                    .annotation(position: .top, alignment: Self.annotationAlignment(for: t, in: domainStart...domainEnd), spacing: 0) {
                         Text(hoverText(at: t))
                             .font(.caption2.monospacedDigit().bold())
                             .padding(.horizontal, 4)
@@ -639,6 +639,13 @@ struct SurfaceChartView: View {
                     }
             }
         }
+    }
+
+    /// The label is wider than half the card, so it opens away from the
+    /// nearer edge instead of centring on the rule and clipping.
+    static func annotationAlignment(for t: Date, in domain: ClosedRange<Date>) -> Alignment {
+        let mid = domain.lowerBound.addingTimeInterval(domain.upperBound.timeIntervalSince(domain.lowerBound) / 2)
+        return t < mid ? .leading : .trailing
     }
 
     /// "7% · Duet 4.7 · Chats 0.9 …" for the bucket at `t`.

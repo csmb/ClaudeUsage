@@ -47,15 +47,15 @@
   - `UsageResponse.sevenDayBreakdown: SevenDayBreakdown?`, declared `var … = nil` so existing memberwise call sites (`DemoData`) still compile. CodingKey `seven_day_breakdown`.
   - `extension UsageResponse { init(from decoder: Decoder) throws }`. It lives in an extension so the memberwise init survives. Windows decode as today; the breakdown is `(try? c.decodeIfPresent(SevenDayBreakdown.self, forKey: .sevenDayBreakdown)) ?? nil`.
 
-- [ ] **Step 1: Write the failing tests** in a new `struct BreakdownDecodeTests`. Use the spec's captured JSON trimmed to `five_hour`, `seven_day`, `seven_day_opus: null` and `seven_day_breakdown`, decoded with the same ISO-8601-with-fractional-seconds strategy `APIService` uses (copy that decoder setup into a test helper `func decodeUsage(_ json: String) throws -> UsageResponse`).
+- [x] **Step 1: Write the failing tests** in a new `struct BreakdownDecodeTests`. Use the spec's captured JSON trimmed to `five_hour`, `seven_day`, `seven_day_opus: null` and `seven_day_breakdown`, decoded with the same ISO-8601-with-fractional-seconds strategy `APIService` uses (copy that decoder setup into a test helper `func decodeUsage(_ json: String) throws -> UsageResponse`).
   - `liveResponse_decodesRows`: 5 rows; `rows[3] == SurfaceRow(key: "claude_duet", displayName: "Claude Duet", percent: 67)`; `sevenDay?.utilization == 7`.
   - `missingBreakdown_isNil`: JSON without the key → `sevenDayBreakdown == nil`, `fiveHour?.utilization == 2`.
   - `malformedBreakdown_keepsWindows`: `"seven_day_breakdown": {"rows": "oops"}` → breakdown `nil`, `sevenDay?.utilization == 7`. The same holds for a row missing `display_name`.
   - `encodeDecode_roundTrips`: encode a response with a breakdown using `JSONEncoder` (`.iso8601`), decode it again → the breakdown is equal. This is the path `CacheService` takes.
-- [ ] **Step 2: Run `make test`.** Expected: build fails (`SurfaceRow` undefined).
-- [ ] **Step 3: Implement the types and `init(from:)`** as in Interfaces.
-- [ ] **Step 4: Run `make test`.** Expected: all pass, including the existing suites.
-- [ ] **Step 5: Commit** `Decode the 7-day per-surface breakdown, leniently`.
+- [x] **Step 2: Run `make test`.** Expected: build fails (`SurfaceRow` undefined).
+- [x] **Step 3: Implement the types and `init(from:)`** as in Interfaces.
+- [x] **Step 4: Run `make test`.** Expected: all pass, including the existing suites.
+- [x] **Step 5: Commit** `Decode the 7-day per-surface breakdown, leniently`.
 
 ### Task 2: Record shares on each history point
 
@@ -70,14 +70,14 @@
   - `extension UsageDataPoint { init(response: UsageResponse, at timestamp: Date) }`. It sets all existing fields as `HistoryService.append` does today, plus `surfaceShares` = rows keyed by `key` → `percent`, or `nil` without a breakdown.
   - `HistoryService.append(from:)` builds its point with `UsageDataPoint(response:at: Date())`.
 
-- [ ] **Step 1: Write the failing tests** in `struct HistoryShareTests`:
+- [x] **Step 1: Write the failing tests** in `struct HistoryShareTests`:
   - `point_fromResponse_carriesShares`: from the Task 1 live JSON → `surfaceShares == ["claude_code": 8, "chat": 13, "cowork": 12, "claude_duet": 67, "other": 0]`, `sevenDayPct == 7`.
   - `point_withoutBreakdown_hasNilShares`.
   - `legacyHistoryJSON_decodes`: `[{"id":"<uuid>","timestamp":"2026-11-20T10:00:00Z","fiveHourPct":3,"sevenDayPct":5}]` decodes with `.iso8601` → one point, `surfaceShares == nil`.
-- [ ] **Step 2: Run `make test`.** Expected: build fails.
-- [ ] **Step 3: Implement the field, the init, and switch `append`** to use it.
-- [ ] **Step 4: Run `make test`.** Expected: all pass.
-- [ ] **Step 5: Commit** `Log per-surface shares with each history point`.
+- [x] **Step 2: Run `make test`.** Expected: build fails.
+- [x] **Step 3: Implement the field, the init, and switch `append`** to use it.
+- [x] **Step 4: Run `make test`.** Expected: all pass.
+- [x] **Step 5: Commit** `Log per-surface shares with each history point`.
 
 ### Task 3: `SurfaceStack`: order, names, normalised bucketed slices
 
@@ -97,7 +97,7 @@
     - `static func slices(from points: [UsageDataPoint], since: Date) -> [SurfaceSlice]`: keep points with `timestamp >= since`, non-nil `sevenDayPct` and non-nil `surfaceShares`; keep the last per bucket; emit one slice per key per kept point (keys in `ordered` order across all kept points, missing key → 0) with the normalised value. Output is sorted by timestamp, then key order.
     - `static func legend(_ breakdown: SevenDayBreakdown) -> [SurfaceRow]`: rows with `percent > 0`, in `ordered` order.
 
-- [ ] **Step 1: Write the failing tests** in `struct SurfaceStackTests`, using a helper `point(_ t: TimeInterval, pct: Double?, shares: [String: Double]?) -> UsageDataPoint` with timestamps as `Date(timeIntervalSinceReferenceDate: t)`:
+- [x] **Step 1: Write the failing tests** in `struct SurfaceStackTests`, using a helper `point(_ t: TimeInterval, pct: Double?, shares: [String: Double]?) -> UsageDataPoint` with timestamps as `Date(timeIntervalSinceReferenceDate: t)`:
   - `liveShares_stackToWeeklyTotal`: one point, pct 7, live shares → values duet ≈ 4.69, chat ≈ 0.91, cowork ≈ 0.84, code ≈ 0.56, other 0 (±0.001); their sum ≈ 7.
   - `sharesOff100_areNormalised`: shares `{chat: 51, cowork: 50}`, pct 10 → the sum is exactly 10 (±1e-9).
   - `zeroShares_giveZeroValues`: all shares 0 → every value is `0`, none NaN.
@@ -108,10 +108,10 @@
   - `displayName_fallsBackToKey`: `displayName(for: "claude_widget", in: nil) == "Claude Widget"`; with the live breakdown, `"chat"` → `"Chats"`.
   - `shortName_usesFixedNames`: `"claude_duet"` → `"Duet"`, `"claude_widget"` → `"Claude Widget"`.
   - `legend_dropsZeroRows_inOrder`: live breakdown → keys `["claude_code","chat","cowork","claude_duet"]`.
-- [ ] **Step 2: Run `make test`.** Expected: build fails.
-- [ ] **Step 3: Implement `SurfaceSlice` and `SurfaceStack`.**
-- [ ] **Step 4: Run `make test`.** Expected: all pass.
-- [ ] **Step 5: Commit** `Add SurfaceStack to turn history into per-surface slices`.
+- [x] **Step 2: Run `make test`.** Expected: build fails.
+- [x] **Step 3: Implement `SurfaceSlice` and `SurfaceStack`.**
+- [x] **Step 4: Run `make test`.** Expected: all pass.
+- [x] **Step 5: Commit** `Add SurfaceStack to turn history into per-surface slices`.
 
 ### Task 4: The toggle and the By surface chart
 
@@ -127,15 +127,15 @@
   - `extension SurfaceStack { static func colors(for orderedKeys: [String]) -> [String: Color] }` in `PopoverView.swift`.
   - `struct SurfaceChartView: View` with `slices: [SurfaceSlice]`, `breakdown: SevenDayBreakdown?`, `domainStart: Date`, `domainEnd: Date`, `height: CGFloat`.
 
-- [ ] **Step 1: Write the failing tests** in `struct ChartModeTests`:
+- [x] **Step 1: Write the failing tests** in `struct ChartModeTests`:
   - `effectiveMode_fallsBackToTotal_withoutBreakdown`: `effective(saved: .bySurface, hasBreakdown: false) == .total`; `(… true) == .bySurface`; `(saved: .total, true) == .total`.
   - `colors_mapKnownAndCycleUnknown`: `colors(for: ["claude_code","claude_duet","a","b","c","d","e"])` → `claude_code: .teal`, `claude_duet: .orange`, `a: .pink`, `e: .pink` (the cycle wraps).
-- [ ] **Step 2: Run `make test`.** Expected: build fails.
-- [ ] **Step 3: Add the mode enum and setting** in `AppSettings.swift`.
-- [ ] **Step 4: Build `SurfaceChartView`.** `AreaMark(x: .value("Time", s.timestamp), y: .value("Usage %", s.value), stacking: .standard)` with `.foregroundStyle(by: .value("Surface", s.key))` and `.interpolationMethod(.catmullRom)`; `chartForegroundStyleScale(domain: orderedKeys, range: orderedKeys.map { colors[$0]! })`; `.chartLegend(.hidden)`. Copy the Total chart's `chartYScale(0...100)`, its y-axis marks, its multi-day x-axis branch, and `chartXScale(domain: domainStart...domainEnd)`. Hover: copy the Total chart's `chartOverlay` pattern, snap to the nearest slice timestamp, draw the dashed `RuleMark`, and annotate it with `"\(Int(total.rounded()))% · " + nonZero.map { "\(shortName) \(String(format: "%.1f", value))" }.joined(separator: " · ")`. Below the chart, add a wrapping legend row from `SurfaceStack.legend(breakdown)`: a 7 pt rounded swatch, then `"\(displayName) \(Int(percent))%"`, `.caption2`, `.secondary`. If there are fewer than 2 distinct slice timestamps, show the empty-state copy instead of the chart, styled like `UsageCard.usageChart`'s empty text.
-- [ ] **Step 5: Wire up the 7 Day card.** `UsageCard` gains `var surface: (slices: [SurfaceSlice], breakdown: SevenDayBreakdown?)? = nil` and reads `AppSettings` through `@EnvironmentObject`. When `surface != nil && breakdown != nil`, the header shows `Picker("", selection: $settings.sevenDayChartMode) { Text("Total").tag(.total); Text("By surface").tag(.bySurface) }` with `.pickerStyle(.segmented)`, `.labelsHidden()`, `.controlSize(.mini)` and `.fixedSize()`, between the title and the percentage. The body draws `SurfaceChartView` when `SevenDayChartMode.effective(...) == .bySurface`, else today's chart. In `PopoverView.usageCards`, pass `surface: (SurfaceStack.slices(from: state.usageHistory, since: now.addingTimeInterval(-168 * 3600)), response.sevenDayBreakdown)` to the 7 Day card only.
-- [ ] **Step 6: Run `make test` and `make build`.** Expected: tests pass; build succeeds with no new warnings.
-- [ ] **Step 7: Commit** `Add Total / By surface toggle to the 7 Day card`.
+- [x] **Step 2: Run `make test`.** Expected: build fails.
+- [x] **Step 3: Add the mode enum and setting** in `AppSettings.swift`.
+- [x] **Step 4: Build `SurfaceChartView`.** `AreaMark(x: .value("Time", s.timestamp), y: .value("Usage %", s.value), stacking: .standard)` with `.foregroundStyle(by: .value("Surface", s.key))` and `.interpolationMethod(.catmullRom)`; `chartForegroundStyleScale(domain: orderedKeys, range: orderedKeys.map { colors[$0]! })`; `.chartLegend(.hidden)`. Copy the Total chart's `chartYScale(0...100)`, its y-axis marks, its multi-day x-axis branch, and `chartXScale(domain: domainStart...domainEnd)`. Hover: copy the Total chart's `chartOverlay` pattern, snap to the nearest slice timestamp, draw the dashed `RuleMark`, and annotate it with `"\(Int(total.rounded()))% · " + nonZero.map { "\(shortName) \(String(format: "%.1f", value))" }.joined(separator: " · ")`. Below the chart, add a wrapping legend row from `SurfaceStack.legend(breakdown)`: a 7 pt rounded swatch, then `"\(displayName) \(Int(percent))%"`, `.caption2`, `.secondary`. If there are fewer than 2 distinct slice timestamps, show the empty-state copy instead of the chart, styled like `UsageCard.usageChart`'s empty text.
+- [x] **Step 5: Wire up the 7 Day card.** `UsageCard` gains `var surface: (slices: [SurfaceSlice], breakdown: SevenDayBreakdown?)? = nil` and reads `AppSettings` through `@EnvironmentObject`. When `surface != nil && breakdown != nil`, the header shows `Picker("", selection: $settings.sevenDayChartMode) { Text("Total").tag(.total); Text("By surface").tag(.bySurface) }` with `.pickerStyle(.segmented)`, `.labelsHidden()`, `.controlSize(.mini)` and `.fixedSize()`, between the title and the percentage. The body draws `SurfaceChartView` when `SevenDayChartMode.effective(...) == .bySurface`, else today's chart. In `PopoverView.usageCards`, pass `surface: (SurfaceStack.slices(from: state.usageHistory, since: now.addingTimeInterval(-168 * 3600)), response.sevenDayBreakdown)` to the 7 Day card only.
+- [x] **Step 6: Run `make test` and `make build`.** Expected: tests pass; build succeeds with no new warnings.
+- [x] **Step 7: Commit** `Add Total / By surface toggle to the 7 Day card`.
 
 ### Task 5: Demo data, visual check, memory check
 
@@ -147,17 +147,39 @@
 - Consumes: `SevenDayBreakdown`, `SurfaceRow`, `UsageDataPoint.surfaceShares`.
 - Produces: `DemoData.snapshot(for:now:)` responses carry a breakdown, and every history point carries shares.
 
-- [ ] **Step 1: Write the failing test** `demoSnapshot_hasBreakdownAndShares` in `struct DemoSurfaceTests`. For each `DemoMode.Scenario.allCases` (add `CaseIterable` if it's missing): the response's breakdown is non-nil; every history point's shares sum to 100; the last point's shares equal the response's rows. Also check that two snapshots with the same `now` produce identical shares (deterministic).
-- [ ] **Step 2: Run `make test`.** Expected: FAIL (breakdown nil).
-- [ ] **Step 3: Implement.** Add `shares: [String: Double]` to `Recipe`, using the five keys and summing to 100, with Duet leading in `healthy`, Code in `mixed`, and Cowork in `heavy`. Each history point gets shares from a fixed per-day table: rotate weight between surfaces by `Int(ts.timeIntervalSince(windowStart) / 86400) % n`, then rescale to 100. The final point uses the recipe's shares exactly. No randomness.
-- [ ] **Step 4: Run `make test`.** Expected: all pass.
-- [ ] **Step 5: Capture the view for review.** Run `"$APP" --demo mixed --appearance dark --shots <scratchpad> -sevenDayChartMode bySurface`, with `$APP` resolved as in `Scripts/screenshots.sh`. Repeat with `--appearance light`. Expected: the 7 Day card shows the segmented control set to By surface, a stacked chart, a legend, and the countdown. Attach both PNGs to the review.
-- [ ] **Step 6: Run the memory check** (protocol in `tasks/lessons.md`). Quit the installed app, launch the Debug build with `-sevenDayChartMode bySurface`, open the popover once via System Events, then sample `vmmap --summary <pid>` for the `AttributeGraph` zone's allocation count at 0, 1, 2 and 3 minutes. Expected: flat, within a few hundred allocations, not the tens of thousands per minute of the September leak. Note the CPU % from `ps -o %cpu -p <pid>` while the popover is open. Record the numbers in this plan's Review section.
-- [ ] **Step 7: Update docs.** In `CLAUDE.md`'s API section, add `seven_day_breakdown` to the response shape and note the Total / By surface toggle under Key Design Decisions (one line each).
-- [ ] **Step 8: Commit** `Demo data for the per-surface chart; document the breakdown`. Then run `make install`.
+- [x] **Step 1: Write the failing test** `demoSnapshot_hasBreakdownAndShares` in `struct DemoSurfaceTests`. For each `DemoMode.Scenario.allCases` (add `CaseIterable` if it's missing): the response's breakdown is non-nil; every history point's shares sum to 100; the last point's shares equal the response's rows. Also check that two snapshots with the same `now` produce identical shares (deterministic).
+- [x] **Step 2: Run `make test`.** Expected: FAIL (breakdown nil).
+- [x] **Step 3: Implement.** Add `shares: [String: Double]` to `Recipe`, using the five keys and summing to 100, with Duet leading in `healthy`, Code in `mixed`, and Cowork in `heavy`. Each history point gets shares from a fixed per-day table: rotate weight between surfaces by `Int(ts.timeIntervalSince(windowStart) / 86400) % n`, then rescale to 100. The final point uses the recipe's shares exactly. No randomness.
+- [x] **Step 4: Run `make test`.** Expected: all pass.
+- [x] **Step 5: Capture the view for review.** Run `"$APP" --demo mixed --appearance dark --shots <scratchpad> -sevenDayChartMode bySurface`, with `$APP` resolved as in `Scripts/screenshots.sh`. Repeat with `--appearance light`. Expected: the 7 Day card shows the segmented control set to By surface, a stacked chart, a legend, and the countdown. Attach both PNGs to the review.
+- [x] **Step 6: Run the memory check** (protocol in `tasks/lessons.md`). Quit the installed app, launch the Debug build with `-sevenDayChartMode bySurface`, open the popover once via System Events, then sample `vmmap --summary <pid>` for the `AttributeGraph` zone's allocation count at 0, 1, 2 and 3 minutes. Expected: flat, within a few hundred allocations, not the tens of thousands per minute of the September leak. Note the CPU % from `ps -o %cpu -p <pid>` while the popover is open. Record the numbers in this plan's Review section.
+- [x] **Step 7: Update docs.** In `CLAUDE.md`'s API section, add `seven_day_breakdown` to the response shape and note the Total / By surface toggle under Key Design Decisions (one line each).
+- [x] **Step 8: Commit** `Demo data for the per-surface chart; document the breakdown`. Then run `make install`.
 
 ---
 
 ## Review
 
-_(Filled in after execution: what shipped, test results, memory/CPU numbers, screenshots, anything skipped.)_
+**Shipped** on `main`, commits `1d72330..HEAD` (spec/plan, then one commit per task, then the review fixes). Installed to `/Applications`.
+
+- **Tests:** `make test`, 54/54 passing. 23 new tests in `ClaudeUsageTests/SurfaceUsageTests.swift`.
+- **Memory** (Debug build, By surface showing, the protocol in `tasks/lessons.md`): AttributeGraph allocations went 18,672 → 18,677 → 18,677 → 18,677 over 3 minutes. CPU was 0.1–0.4% and RSS stayed flat at about 106 MB.
+- **Screenshots:** demo `mixed` scenario in dark and light mode, with `-sevenDayChartMode bySurface`. The toggle, stacked layers, wrapping legend and countdown all render correctly.
+
+**Rulings made during the build**
+- **Task 3:** two tests compared a set of Doubles with an untyped literal that `#expect` read as whole numbers. I typed the literals explicitly; this changed the tests only.
+- **Task 4:** the legend wraps using a small custom `LegendLayout`, because macOS 13 has no built-in flow layout. The hover label hangs off the dashed rule.
+- **Task 5:** demo data now uses the API's own display names ("Chats" rather than "Chat").
+- **Task 5:** demo mode always quits after capturing, so the memory check ran on the real Debug build. Your history file was temporarily seeded with shares, then the original was restored. The Debug run's ~4 minutes of new points were dropped.
+- **Final review:** points whose shares are all 0 while the week has usage are now skipped instead of drawn as 0. The spec is updated to match.
+
+**Final review:** a fresh reviewer on Opus found no Critical or Important issues. Graded by what you'd see, two of its Minor findings were promoted and fixed:
+- The hover label now opens away from the nearer edge instead of clipping (`HoverAlignmentTests`).
+- Points with an unknown split are skipped (`zeroShares_withUsage_areSkipped`, red then green).
+
+**Deferred minors**
+- Slices are computed every second even in Total mode. CPU measured fine.
+- An unknown surface's spare colour can change if another unknown key appears or ages out.
+- The stacked area smoothly bridges multi-hour gaps in the breakdown.
+- `LegendLayout` edge cases: rows measured at a different width, and items wider than the card.
+- Not done: the Fable (7 Day) card (out of scope).
