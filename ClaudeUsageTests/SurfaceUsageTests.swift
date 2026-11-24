@@ -217,3 +217,25 @@ struct ChartModeTests {
         #expect(c["e"] == .pink)
     }
 }
+
+// MARK: - Task 5: demo data
+
+struct DemoSurfaceTests {
+
+    @Test func demoSnapshot_hasBreakdownAndShares() throws {
+        let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        for scenario in DemoMode.Scenario.allCases {
+            let snap = DemoData.snapshot(for: scenario, now: now)
+            let breakdown = try #require(snap.response.sevenDayBreakdown)
+            for p in snap.history {
+                let shares = try #require(p.surfaceShares)
+                #expect(abs(shares.values.reduce(0, +) - 100) < 1e-9)
+            }
+            let last = try #require(snap.history.last?.surfaceShares)
+            #expect(last == Dictionary(uniqueKeysWithValues: breakdown.rows.map { ($0.key, $0.percent) }))
+
+            let again = DemoData.snapshot(for: scenario, now: now)
+            #expect(again.history.map(\.surfaceShares) == snap.history.map(\.surfaceShares))
+        }
+    }
+}

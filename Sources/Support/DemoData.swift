@@ -11,6 +11,12 @@ enum DemoData {
         let history:  [UsageDataPoint]
     }
 
+    /// The API's own display names, as of 2026-11-24.
+    private static let displayNames = [
+        "claude_code": "Claude Code", "chat": "Chats", "cowork": "Cowork",
+        "claude_duet": "Claude Duet", "other": "Other",
+    ]
+
     private static let fiveHourWindow: TimeInterval = 5 * 3600
     private static let sevenDayWindow: TimeInterval = 7 * 86400
 
@@ -28,6 +34,8 @@ enum DemoData {
         /// Bursts of activity per window. A heavy day is choppier: more
         /// sessions, each taking a bigger bite.
         let bursts: Double
+        /// This week's split by surface, summing to 100.
+        let shares: [String: Double]
     }
 
     private static func recipe(for scenario: DemoMode.Scenario) -> Recipe {
@@ -36,17 +44,20 @@ enum DemoData {
             return Recipe(fiveHour: 18, sevenDay: 24, opus: 31,
                           fiveHourResetsIn: 4 * 3600 + 2 * 60,
                           sevenDayResetsIn: 5 * 86400 + 11 * 3600,
-                          bursts: 3)
+                          bursts: 3,
+                          shares: ["claude_code": 14, "chat": 12, "cowork": 9, "claude_duet": 63, "other": 2])
         case .mixed:
             return Recipe(fiveHour: 62, sevenDay: 38, opus: 81,
                           fiveHourResetsIn: 2 * 3600 + 14 * 60,
                           sevenDayResetsIn: 4 * 86400 + 6 * 3600,
-                          bursts: 5)
+                          bursts: 5,
+                          shares: ["claude_code": 52, "chat": 18, "cowork": 11, "claude_duet": 17, "other": 2])
         case .heavy:
             return Recipe(fiveHour: 94, sevenDay: 88, opus: 97,
                           fiveHourResetsIn: 41 * 60,
                           sevenDayResetsIn: 86400 + 3 * 3600,
-                          bursts: 9)
+                          bursts: 9,
+                          shares: ["claude_code": 21, "chat": 9, "cowork": 46, "claude_duet": 22, "other": 2])
         }
     }
 
@@ -60,7 +71,10 @@ enum DemoData {
         let response = UsageResponse(
             fiveHour:     UsageWindow(utilization: r.fiveHour, resetsAt: fiveHourResets),
             sevenDay:     UsageWindow(utilization: r.sevenDay, resetsAt: sevenDayResets),
-            sevenDayOpus: UsageWindow(utilization: r.opus,     resetsAt: sevenDayResets)
+            sevenDayOpus: UsageWindow(utilization: r.opus,     resetsAt: sevenDayResets),
+            sevenDayBreakdown: SevenDayBreakdown(rows: SurfaceStack.ordered(r.shares.keys).map { key in
+                SurfaceRow(key: key, displayName: displayNames[key] ?? key, percent: r.shares[key]!)
+            })
         )
 
         return Snapshot(
@@ -123,9 +137,24 @@ enum DemoData {
                     resetsAt: sevenDayResets, length: sevenDayWindow,
                     target: r.opus, bursts: max(2, r.bursts - 3),
                     earlierPeaks: [0.66, 0.83]
-                )
+                ),
+                surfaceShares: ts == now
+                    ? r.shares
+                    : shares(at: ts, base: r.shares, windowStart: sevenDayResets.addingTimeInterval(-sevenDayWindow))
             )
         }
+    }
+
+    /// Each day favours a different surface, so the stacked chart's layers
+    /// don't all trace the same curve. Rescaled to sum to 100.
+    private static func shares(at t: Date, base: [String: Double], windowStart: Date) -> [String: Double] {
+        let keys = SurfaceStack.ordered(base.keys)
+        let day  = Int(floor(t.timeIntervalSince(windowStart) / 86400))
+        let favoured = keys[((day % keys.count) + keys.count) % keys.count]
+        var weights = base
+        weights[favoured, default: 0] += 25
+        let total = weights.values.reduce(0, +)
+        return weights.mapValues { $0 / total * 100 }
     }
 
     /// Usage within a quota window only ever accumulates — it never falls back

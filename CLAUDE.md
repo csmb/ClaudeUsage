@@ -44,6 +44,7 @@ Scripts/
 - **Keychain reads go through `/usr/bin/security`, deliberately.** The Claude Code CLI rewrites its item via security(1) on every token refresh, and macOS resets the item's partition list to the writer each time, revoking any "Always Allow" given to this app. `SecItemCopyMatching` therefore re-prompted every ~8h and after every rebuild. Reading via security(1), as the CLI itself does, never prompts and grants no access the item's ACL doesn't already allow. Don't switch back; see `tasks/lessons.md`.
 - **Adaptive polling.** Poll interval adjusts based on utilization level: low=5m, medium=5m, high=3m, critical=2m. Configurable override in settings.
 - **Color-coded per window.** Each usage window (5h, 7d) is colored independently by its own utilization level, both in the menu bar and in the popover cards.
+- **7 Day card: Total / By surface.** By surface stacks `share / sum × sevenDayPct` per surface in 30-minute buckets aligned to absolute time, so chart identities never move with the clock (see `tasks/lessons.md`). Hidden when the API sends no breakdown.
 - **Dark/light mode aware.** All accent colors have explicit dark and light variants.
 
 ## Auth Flow
@@ -57,6 +58,7 @@ Scripts/
 
 - **Endpoint:** `GET https://api.anthropic.com/api/oauth/usage`
 - **Response shape:** `{ five_hour: { utilization, resets_at }, seven_day: {...}, seven_day_opus: {...} }`
+- **`seven_day_breakdown`** (undocumented, decoded leniently): `rows[]` of `{ key, display_name, percent }`, each surface's share of the current 7-day window (sums to 100). Logged per poll as `surfaceShares` on history points; `percent_of_limit` is ignored (rounded to whole numbers).
 - **Error handling:** 401 → invalid credentials, 429 → rate limited (respects `Retry-After`); any other failure keeps the cached data and retries on the next tick
 
 ## Build & Run
