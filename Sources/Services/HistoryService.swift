@@ -43,14 +43,7 @@ final class HistoryService {
     // MARK: - Public API
 
     func append(from response: UsageResponse) {
-        let point = UsageDataPoint(
-            id:              UUID(),
-            timestamp:       Date(),
-            fiveHourPct:     response.fiveHour?.utilization,
-            sevenDayPct:     response.sevenDay?.utilization,
-            sevenDayOpusPct: response.sevenDayOpus?.utilization
-        )
-        points.append(point)
+        points.append(UsageDataPoint(response: response, at: Date()))
         points = points.filter {
             Date().timeIntervalSince($0.timestamp) <= Self.maxAge
         }

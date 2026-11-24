@@ -68,6 +68,24 @@ struct UsageDataPoint: Codable, Identifiable {
     let fiveHourPct:     Double?
     let sevenDayPct:     Double?
     let sevenDayOpusPct: Double?
+    /// Surface key → share of the 7-day window (sums to 100). Absent in
+    /// history written before per-surface logging, so optional.
+    var surfaceShares:   [String: Double]? = nil
+}
+
+extension UsageDataPoint {
+    init(response: UsageResponse, at timestamp: Date) {
+        self.init(
+            id:              UUID(),
+            timestamp:       timestamp,
+            fiveHourPct:     response.fiveHour?.utilization,
+            sevenDayPct:     response.sevenDay?.utilization,
+            sevenDayOpusPct: response.sevenDayOpus?.utilization,
+            surfaceShares:   response.sevenDayBreakdown.map { b in
+                Dictionary(b.rows.map { ($0.key, $0.percent) }, uniquingKeysWith: { _, last in last })
+            }
+        )
+    }
 }
 
 // MARK: - Cached Snapshot
