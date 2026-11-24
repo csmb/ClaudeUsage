@@ -6,11 +6,44 @@ struct UsageResponse: Codable {
     let fiveHour:     UsageWindow?
     let sevenDay:     UsageWindow?
     let sevenDayOpus: UsageWindow?
+    /// Undocumented; decoded leniently (see init(from:)).
+    var sevenDayBreakdown: SevenDayBreakdown? = nil
 
     enum CodingKeys: String, CodingKey {
-        case fiveHour     = "five_hour"
-        case sevenDay     = "seven_day"
-        case sevenDayOpus = "seven_day_opus"
+        case fiveHour          = "five_hour"
+        case sevenDay          = "seven_day"
+        case sevenDayOpus      = "seven_day_opus"
+        case sevenDayBreakdown = "seven_day_breakdown"
+    }
+}
+
+extension UsageResponse {
+    /// In an extension so the memberwise init survives. A breakdown of any
+    /// unexpected shape becomes nil rather than failing the whole response:
+    /// the field is undocumented and must never cost us the 5h/7d numbers.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        fiveHour          = try c.decodeIfPresent(UsageWindow.self, forKey: .fiveHour)
+        sevenDay          = try c.decodeIfPresent(UsageWindow.self, forKey: .sevenDay)
+        sevenDayOpus      = try c.decodeIfPresent(UsageWindow.self, forKey: .sevenDayOpus)
+        sevenDayBreakdown = (try? c.decodeIfPresent(SevenDayBreakdown.self, forKey: .sevenDayBreakdown)) ?? nil
+    }
+}
+
+/// Each surface's share of the current 7-day window's usage. Shares sum to 100.
+struct SevenDayBreakdown: Codable, Equatable {
+    let rows: [SurfaceRow]
+}
+
+struct SurfaceRow: Codable, Equatable {
+    let key:         String
+    let displayName: String
+    let percent:     Double
+
+    enum CodingKeys: String, CodingKey {
+        case key
+        case displayName = "display_name"
+        case percent
     }
 }
 
