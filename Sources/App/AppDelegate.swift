@@ -10,6 +10,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var demoSession:           DemoSession?
 
     private var logsLifecycle = false
+
+    /// Unit tests run inside the app. They must not poll the real API or write
+    /// the installed copy's caches (same bundle ID), and they end the app
+    /// without quitting, which the lifecycle log would call a crash.
+    static var isUnitTestHost: Bool {
+        ProcessInfo.processInfo.environment.keys.contains { $0.hasPrefix("XCTest") }
+    }
     /// The delayed start after wake, cancelled if the Mac sleeps again first.
     private var pendingWakeStart: DispatchWorkItem?
     private var quitReason    = "quit from the app"
@@ -27,13 +34,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        // Unit-test runs host the app and end it without quitting, which the
-        // next launch would log as a crash, so they're left out.
-        logsLifecycle = !ProcessInfo.processInfo.environment.keys.contains { $0.hasPrefix("XCTest") }
+        let isTestHost = Self.isUnitTestHost
+        logsLifecycle = !isTestHost
         if logsLifecycle { LifecycleLog.start() }
 
         // Wire up the menu bar icon + popover
         statusItemController = StatusItemController(appState: appState)
+        guard !isTestHost else { return }
 
         // Start the polling loop (fires immediately, then on schedule).
         // KeychainService serves its cached token until it is within its

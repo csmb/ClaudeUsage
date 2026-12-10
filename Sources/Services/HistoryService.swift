@@ -32,9 +32,12 @@ final class HistoryService {
         return d
     }()
 
+    private let historyURL: URL
+
     // MARK: - Init
 
-    init() {
+    init(fileURL: URL = HistoryService.defaultURL) {
+        historyURL = fileURL
         points = loadFromDisk().filter {
             Date().timeIntervalSince($0.timestamp) <= Self.maxAge
         }
@@ -42,11 +45,18 @@ final class HistoryService {
 
     // MARK: - Public API
 
+    /// Merges with what's on disk before saving: another copy of the app (an
+    /// Xcode build beside the installed one) may have written since we
+    /// loaded, and overwriting would drop its points.
     func append(from response: UsageResponse) {
-        points.append(UsageDataPoint(response: response, at: Date()))
-        points = points.filter {
-            Date().timeIntervalSince($0.timestamp) <= Self.maxAge
+        let now = Date()
+        var byID: [UUID: UsageDataPoint] = [:]
+        for p in loadFromDisk() + points + [UsageDataPoint(response: response, at: now)] {
+            byID[p.id] = p
         }
+        points = byID.values
+            .filter { now.timeIntervalSince($0.timestamp) <= Self.maxAge }
+            .sorted { $0.timestamp < $1.timestamp }
         saveToDisk()
     }
 
@@ -65,12 +75,12 @@ final class HistoryService {
         try? data.write(to: historyURL, options: .atomic)
     }
 
-    private var historyURL: URL {
+    static let defaultURL: URL = {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
         let dir = caches.appendingPathComponent(
             Bundle.main.bundleIdentifier ?? "com.claudeusage"
         )
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("usage_history.json")
-    }
+    }()
 }

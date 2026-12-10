@@ -676,6 +676,46 @@ struct NotificationLedgerTests {
     }
 }
 
+// MARK: - Shared history file
+
+/// Two copies of the app (an Xcode build beside the installed one) each
+/// rewrote the whole history file from memory, dropping the other's points.
+struct HistoryServiceTests {
+
+    private let response = UsageResponse(fiveHour: UsageWindow(utilization: 10, resetsAt: nil),
+                                         sevenDay: nil, sevenDayOpus: nil)
+
+    private func temporaryURL() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("ClaudeUsageTests-\(UUID().uuidString).json")
+    }
+
+    @Test @MainActor func twoInstances_keepBothPoints() {
+        let url = temporaryURL(); defer { try? FileManager.default.removeItem(at: url) }
+        let a = HistoryService(fileURL: url)
+        let b = HistoryService(fileURL: url)
+        a.append(from: response)
+        b.append(from: response)
+        #expect(HistoryService(fileURL: url).points.count == 2)
+    }
+
+    @Test @MainActor func append_keepsTimeOrder() {
+        let url = temporaryURL(); defer { try? FileManager.default.removeItem(at: url) }
+        let a = HistoryService(fileURL: url)
+        let b = HistoryService(fileURL: url)
+        a.append(from: response)
+        b.append(from: response)
+        #expect(b.points.count == 2)
+        #expect(b.points.map(\.timestamp) == b.points.map(\.timestamp).sorted())
+    }
+}
+
+/// Unit tests run inside the app; it must recognise that and not poll.
+struct TestHostTests {
+    @Test @MainActor func unitTestHost_isDetected() {
+        #expect(AppDelegate.isUnitTestHost)
+    }
+}
+
 /// A keychain file that exists for one test. `security create-keychain` makes
 /// a legacy keychain without partition lists, which is all these tests need:
 /// they check how we drive security(1), not how macOS guards the item.
