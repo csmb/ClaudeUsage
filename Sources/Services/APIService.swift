@@ -70,6 +70,16 @@ enum APIError: LocalizedError {
             return "OAuth token is expired or invalid. Please log in to Claude Code again."
         }
     }
+
+    /// A failure that a retry a few seconds later could fix: no network yet
+    /// (typical just after wake) or a server-side error.
+    var isTransient: Bool {
+        switch self {
+        case .networkError:          return true
+        case .httpError(let code):   return code == 0 || code >= 500
+        default:                     return false
+        }
+    }
 }
 
 final class APIService {

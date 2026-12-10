@@ -45,6 +45,12 @@ final class AppState: ObservableObject {
 
     @Published var usageHistory: [UsageDataPoint] = []
 
+    /// Quick retries after a transient failure, before falling back to the
+    /// poll interval.
+    static let retryDelays: [TimeInterval] = [10, 30, 60]
+    private var transientFailures = 0
+    private var cancellables: Set<AnyCancellable> = []
+
     // MARK: - Notification state
 
     private var notifiedThresholds: Set<Int> = []
@@ -56,6 +62,16 @@ final class AppState: ObservableObject {
         polling.onTick = { [weak self] in
             Task { await self?.refresh() }
         }
+        // Apply a new interval from Settings at once, not after the next
+        // successful fetch. @Published emits before the property changes,
+        // so use the emitted value.
+        settings.$pollIntervalOverride
+            .dropFirst()
+            .sink { [weak self] override in
+                guard let self else { return }
+                self.polling.updateInterval(override > 0 ? override : self.utilizationLevel.pollInterval)
+            }
+            .store(in: &cancellables)
 
         // Screenshot runs render synthetic data and never touch disk, keychain
         // or network. See DemoMode.
@@ -92,6 +108,8 @@ final class AppState: ObservableObject {
             isFromCache      = false
             error            = nil
             rateLimitedUntil = nil
+            transientFailures = 0
+            polling.cancelRetry()
             cache.save(result.response)
             history.append(from: result.response)
             usageHistory = history.points
@@ -101,12 +119,7 @@ final class AppState: ObservableObject {
                 print("[AppState] Rate limit: \(remaining)/\(limit) remaining")
             }
 
-            let level = utilizationLevel
-            polling.updateInterval(
-                settings.pollIntervalOverride > 0
-                    ? settings.pollIntervalOverride
-                    : level.pollInterval
-            )
+            polling.updateInterval(normalPollInterval)
 
             checkNotifications(for: result.response)
 
@@ -118,11 +131,23 @@ final class AppState: ObservableObject {
             polling.updateInterval(backoff)
         } catch {
             self.error = error.localizedDescription
-            // Keep showing cached data if available
+            // Keep showing cached data if available. A failure a retry could
+            // soon fix (no network yet after wake) gets a few quick retries
+            // instead of waiting out a whole interval.
+            if (error as? APIError)?.isTransient == true, transientFailures < Self.retryDelays.count {
+                polling.scheduleRetry(after: Self.retryDelays[transientFailures])
+                transientFailures += 1
+            }
         }
     }
 
     // MARK: - Computed Helpers
+
+    /// The poll interval when nothing is wrong: the Settings override if set,
+    /// otherwise the current utilization level's.
+    var normalPollInterval: TimeInterval {
+        settings.pollIntervalOverride > 0 ? settings.pollIntervalOverride : utilizationLevel.pollInterval
+    }
 
     var utilizationLevel: UtilizationLevel {
         guard let r = usageResponse else { return .low }

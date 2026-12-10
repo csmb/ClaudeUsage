@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var demoSession:           DemoSession?
 
     private var logsLifecycle = false
+    /// The delayed start after wake, cancelled if the Mac sleeps again first.
+    private var pendingWakeStart: DispatchWorkItem?
     private var quitReason    = "quit from the app"
 
     // MARK: - Launch
@@ -57,14 +59,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Sleep / Wake
 
     @objc private func systemWillSleep(_ notification: Notification) {
+        pendingWakeStart?.cancel()
+        pendingWakeStart = nil
         appState.polling.stop()
     }
 
     @objc private func systemDidWake(_ notification: Notification) {
-        // Brief delay lets the network come back up
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-            self.appState.polling.start()
+        // Brief delay lets the network come back up; if it isn't back yet,
+        // AppState retries quickly.
+        pendingWakeStart?.cancel()
+        let start = DispatchWorkItem { [weak self] in
+            self?.pendingWakeStart = nil
+            self?.appState.polling.start()
         }
+        pendingWakeStart = start
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: start)
     }
 
     // MARK: - Termination

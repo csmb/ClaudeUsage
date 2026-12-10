@@ -340,6 +340,61 @@ struct PopoverClockTests {
     }
 }
 
+// MARK: - PollingManager
+
+struct PollingManagerTests {
+
+    /// A refresh that finishes after sleep (or quit) stopped polling must not
+    /// bring the timer back.
+    @Test @MainActor func stop_thenUpdateInterval_staysStopped() {
+        let p = PollingManager()
+        p.start()
+        p.stop()
+        p.updateInterval(120)
+        #expect(!p.isRunning)
+        #expect(!p.hasScheduledTimer)
+        #expect(p.interval == 120)
+    }
+
+    @Test @MainActor func retry_whenStopped_isIgnored() {
+        let p = PollingManager()
+        p.scheduleRetry(after: 10)
+        #expect(!p.hasPendingRetry)
+    }
+
+    @Test @MainActor func stop_cancelsPendingRetry() {
+        let p = PollingManager()
+        p.start()
+        p.scheduleRetry(after: 10)
+        #expect(p.hasPendingRetry)
+        p.stop()
+        #expect(!p.hasPendingRetry)
+    }
+
+    @Test @MainActor func updateInterval_clamps() {
+        let p = PollingManager()
+        p.updateInterval(10)
+        #expect(p.interval == 30)
+        p.updateInterval(900)
+        #expect(p.interval == 300)
+    }
+}
+
+// MARK: - APIError
+
+struct APIErrorTests {
+
+    /// Only failures that a retry a few seconds later could fix.
+    @Test @MainActor func transientErrors() {
+        #expect(APIError.networkError(URLError(.notConnectedToInternet)).isTransient)
+        #expect(APIError.httpError(0).isTransient)
+        #expect(APIError.httpError(503).isTransient)
+        #expect(!APIError.httpError(404).isTransient)
+        #expect(!APIError.invalidCredentials.isTransient)
+        #expect(!APIError.decodingError(URLError(.cannotDecodeContentData)).isTransient)
+    }
+}
+
 /// A keychain file that exists for one test. `security create-keychain` makes
 /// a legacy keychain without partition lists, which is all these tests need:
 /// they check how we drive security(1), not how macOS guards the item.
