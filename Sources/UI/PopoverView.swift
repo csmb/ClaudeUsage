@@ -94,13 +94,16 @@ struct PopoverView: View {
             if let w = response.fiveHour?.asOf(now) {
                 let lastHourData = chartPoints(field: \.fiveHourPct, hours: 1)
                 if lastHourData.count >= 2 {
+                    let used = UsageDelta.consumed(lastHourData.map(\.pct))
                     UsageCard(
                         label:         "Last Hour",
                         window:        w,
                         now:           now,
                         chartData:     lastHourData,
                         windowHours:   1,
-                        showCountdown: false
+                        showCountdown: false,
+                        headline:      "+\(Int(used.rounded()))%",
+                        headlineHelp:  "Share of the 5-hour limit used in the last hour"
                     )
                 }
                 UsageCard(
@@ -211,6 +214,10 @@ struct UsageCard: View {
     let chartData:     [ChartPoint]
     let windowHours:   Double
     var showCountdown: Bool = true
+    /// Replaces the window's percentage in the header (the Last Hour card
+    /// shows usage over the hour instead).
+    var headline:      String? = nil
+    var headlineHelp:  String? = nil
     /// Only the 7 Day card passes this; it enables the Total / By surface toggle.
     var surface: (slices: [SurfaceSlice], breakdown: SevenDayBreakdown?)? = nil
 
@@ -260,9 +267,10 @@ struct UsageCard: View {
                     .controlSize(.mini)
                     .fixedSize()
                 }
-                Text("\(window.percent)%")
+                Text(headline ?? "\(window.percent)%")
                     .font(.subheadline.monospacedDigit())
                     .foregroundColor(accentColor)
+                    .help(headlineHelp ?? "")
             }
 
             if showsSurfaces, let surface {

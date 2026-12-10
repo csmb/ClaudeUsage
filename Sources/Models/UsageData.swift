@@ -120,6 +120,21 @@ struct SurfaceSlice: Identifiable, Equatable {
     let segment:   Int
 }
 
+// MARK: - Usage over a stretch of history
+
+enum UsageDelta {
+
+    /// How much of a window's limit was used across `values` (oldest first):
+    /// the sum of every rise. A fall can only be a reset, after which the new
+    /// value is all fresh usage.
+    static func consumed(_ values: [Double]) -> Double {
+        zip(values, values.dropFirst()).reduce(0) { total, pair in
+            let (before, after) = pair
+            return total + (after >= before ? after - before : after)
+        }
+    }
+}
+
 // MARK: - Gaps in the history
 
 /// Where the history has no data (the Mac asleep, polling failing), charts

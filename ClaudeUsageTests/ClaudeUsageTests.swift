@@ -581,6 +581,30 @@ struct ChartGapsTests {
     }
 }
 
+// MARK: - Usage over the last hour
+
+/// The Last Hour card's headline repeated the 5-hour window's total. It now
+/// shows how much of that limit the last hour used.
+struct UsageDeltaTests {
+
+    @Test @MainActor func steadyClimb() {
+        #expect(UsageDelta.consumed([10, 12, 15]) == 5)
+    }
+
+    /// A fall is a reset: what's counted after it is new usage.
+    @Test @MainActor func acrossAReset() {
+        #expect(UsageDelta.consumed([90, 95, 2, 4]) == 9)
+    }
+
+    @Test @MainActor func flat() {
+        #expect(UsageDelta.consumed([7, 7]) == 0)
+    }
+
+    @Test @MainActor func empty() {
+        #expect(UsageDelta.consumed([]) == 0)
+    }
+}
+
 /// A keychain file that exists for one test. `security create-keychain` makes
 /// a legacy keychain without partition lists, which is all these tests need:
 /// they check how we drive security(1), not how macOS guards the item.
