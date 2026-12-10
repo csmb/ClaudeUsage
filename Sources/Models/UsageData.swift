@@ -25,7 +25,8 @@ extension UsageResponse {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         fiveHour          = try c.decodeIfPresent(UsageWindow.self, forKey: .fiveHour)
         sevenDay          = try c.decodeIfPresent(UsageWindow.self, forKey: .sevenDay)
-        sevenDayOpus      = try c.decodeIfPresent(UsageWindow.self, forKey: .sevenDayOpus)
+        // An optional extra (null for most accounts now): lenient like the breakdown.
+        sevenDayOpus      = (try? c.decodeIfPresent(UsageWindow.self, forKey: .sevenDayOpus)) ?? nil
         sevenDayBreakdown = (try? c.decodeIfPresent(SevenDayBreakdown.self, forKey: .sevenDayBreakdown)) ?? nil
     }
 }
@@ -48,13 +49,22 @@ struct SurfaceRow: Codable, Equatable {
 }
 
 struct UsageWindow: Codable {
-    let utilization: Double   // 0–100 percentage
+    /// 0–100, a whole number the API rounds up; matches claude.ai, so it's
+    /// what the headline, menu bar and notifications show.
+    let utilization: Double
     let resetsAt:    Date?
+    /// One decimal (31.3 where utilization says 32). Absent from older
+    /// responses and caches.
+    var utilizationPrecise: Double? = nil
 
     enum CodingKeys: String, CodingKey {
         case utilization
-        case resetsAt = "resets_at"
+        case resetsAt           = "resets_at"
+        case utilizationPrecise = "utilization_precise"
     }
+
+    /// What history and charts record: the precise value when there is one.
+    var chartValue: Double { utilizationPrecise ?? utilization }
 
     var fraction: Double { min(utilization / 100.0, 1.0) }
     var percent:  Int    { Int(utilization.rounded()) }
@@ -85,9 +95,9 @@ extension UsageDataPoint {
         self.init(
             id:              UUID(),
             timestamp:       timestamp,
-            fiveHourPct:     response.fiveHour?.utilization,
-            sevenDayPct:     response.sevenDay?.utilization,
-            sevenDayOpusPct: response.sevenDayOpus?.utilization,
+            fiveHourPct:     response.fiveHour?.chartValue,
+            sevenDayPct:     response.sevenDay?.chartValue,
+            sevenDayOpusPct: response.sevenDayOpus?.chartValue,
             surfaceShares:   response.sevenDayBreakdown.map { b in
                 Dictionary(b.rows.map { ($0.key, $0.percent) }, uniquingKeysWith: { _, last in last })
             }

@@ -51,6 +51,51 @@ func liveJSON(breakdown: String?) -> String {
     return head + ",\n  \"seven_day_breakdown\": \(breakdown)\n}"
 }
 
+// MARK: - Precise utilization and lenient windows
+
+struct WindowDecodeTests {
+
+    private let preciseJSON = """
+    {"five_hour": {"utilization": 32.0, "utilization_precise": 31.3, "resets_at": "2026-12-10T07:00:00.665421+00:00"}}
+    """
+
+    /// The API's whole number rounds up (it matches claude.ai); charts get the
+    /// precise value.
+    @Test @MainActor func precise_isKeptForCharts() throws {
+        let w = try #require(try decodeUsage(preciseJSON).fiveHour)
+        #expect(w.percent == 32)
+        #expect(w.chartValue == 31.3)
+    }
+
+    @Test @MainActor func historyPoint_usesPreciseValue() throws {
+        let point = UsageDataPoint(response: try decodeUsage(preciseJSON), at: Date())
+        #expect(point.fiveHourPct == 31.3)
+    }
+
+    @Test @MainActor func cacheWithoutPrecise_decodes() throws {
+        let w = try #require(try decodeUsage(#"{"five_hour": {"utilization": 31, "resets_at": "2026-12-10T07:00:00Z"}}"#).fiveHour)
+        #expect(w.utilizationPrecise == nil)
+        #expect(w.chartValue == 31)
+    }
+
+    @Test @MainActor func precise_roundTripsThroughTheCache() throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let again = try decodeUsage(String(decoding: try encoder.encode(try decodeUsage(preciseJSON)), as: UTF8.self))
+        #expect(again.fiveHour?.utilizationPrecise == 31.3)
+    }
+
+    /// seven_day_opus is an optional extra (null for most accounts now); a
+    /// malformed one must not cost the 5h and 7d numbers.
+    @Test @MainActor func malformedOpus_keepsOtherWindows() throws {
+        let json = liveUsageJSON.replacingOccurrences(of: #""seven_day_opus": null"#,
+                                                      with: #""seven_day_opus": {"utilization": null}"#)
+        let r = try decodeUsage(json)
+        #expect(r.sevenDayOpus == nil)
+        #expect(r.fiveHour?.utilization == 2)
+    }
+}
+
 // MARK: - Task 1: decoding
 
 struct BreakdownDecodeTests {

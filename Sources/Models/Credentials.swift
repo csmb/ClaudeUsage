@@ -2,7 +2,6 @@ import Foundation
 
 struct OAuthCredentials {
     let accessToken:  String
-    let refreshToken: String?
     let expiresAt:    Date?
 
     /// Empty, or past its expiry by the clock: the API would refuse it, so
@@ -41,19 +40,16 @@ struct ClaudeKeychainWrapper: Codable {
     let claudeAiOauth: ClaudeOAuthPayload
 }
 
+/// Only the fields the app reads. The refresh token is the CLI's to use (it
+/// rotates it), so it isn't decoded: its absence mustn't break auth.
 struct ClaudeOAuthPayload: Codable {
-    let accessToken:      String
-    let refreshToken:     String
-    let expiresAt:        TimeInterval   // milliseconds since epoch
-    let subscriptionType: String?
+    let accessToken: String
+    let expiresAt:   TimeInterval?   // milliseconds since epoch
 
     func toCredentials() -> OAuthCredentials {
-        // expiresAt is in milliseconds — divide by 1000 for Date
-        let expiry = Date(timeIntervalSince1970: expiresAt / 1000)
-        return OAuthCredentials(
-            accessToken:  accessToken,
-            refreshToken: refreshToken,
-            expiresAt:    expiry
+        OAuthCredentials(
+            accessToken: accessToken,
+            expiresAt:   expiresAt.map { Date(timeIntervalSince1970: $0 / 1000) }
         )
     }
 }

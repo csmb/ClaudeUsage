@@ -97,14 +97,22 @@ struct CacheAgeTextTests {
 // MARK: - Credentials decoding
 
 struct CredentialsDecodeTests {
-    @Test @MainActor func decode_preservesRefreshToken() throws {
+    @Test @MainActor func decode_readsTokenAndExpiry() throws {
         let json = """
         {"claudeAiOauth":{"accessToken":"acc","refreshToken":"ref","expiresAt":1700000000000,"subscriptionType":"pro"}}
         """.data(using: .utf8)!
-        let wrapper = try JSONDecoder().decode(ClaudeKeychainWrapper.self, from: json)
-        let creds = wrapper.claudeAiOauth.toCredentials()
-        #expect(creds.accessToken  == "acc")
-        #expect(creds.refreshToken == "ref")
+        let creds = try JSONDecoder().decode(ClaudeKeychainWrapper.self, from: json).claudeAiOauth.toCredentials()
+        #expect(creds.accessToken == "acc")
+        #expect(creds.expiresAt == Date(timeIntervalSince1970: 1_700_000_000))
+    }
+
+    /// Nothing reads the refresh token any more, so its absence (or a missing
+    /// expiry) must not break auth.
+    @Test @MainActor func decode_withoutRefreshTokenOrExpiry() throws {
+        let json = Data(#"{"claudeAiOauth":{"accessToken":"acc"}}"#.utf8)
+        let creds = try JSONDecoder().decode(ClaudeKeychainWrapper.self, from: json).claudeAiOauth.toCredentials()
+        #expect(creds.accessToken == "acc")
+        #expect(creds.expiresAt == nil)
     }
 }
 
@@ -507,7 +515,7 @@ struct CredentialsExpiryTests {
     private let now = Date(timeIntervalSinceReferenceDate: 812_345_678)
 
     private func creds(token: String = "t", expiresIn: TimeInterval?) -> OAuthCredentials {
-        OAuthCredentials(accessToken: token, refreshToken: nil, expiresAt: expiresIn.map { now.addingTimeInterval($0) })
+        OAuthCredentials(accessToken: token, expiresAt: expiresIn.map { now.addingTimeInterval($0) })
     }
 
     @Test @MainActor func tokenInItsLastMinutes_isUsableButReread() {
@@ -543,6 +551,16 @@ struct APIErrorMessageTests {
 
     @Test @MainActor func invalidCredentials_doesNotSayExpired() {
         #expect(APIError.invalidCredentials.errorDescription?.contains("expired") == false)
+    }
+}
+
+// MARK: - Hover label
+
+struct HoverLabelTests {
+    @Test @MainActor func showsOneDecimalWhenNeeded() {
+        #expect(UsageChartView.hoverLabel(31.3) == "31.3%")
+        #expect(UsageChartView.hoverLabel(32) == "32%")
+        #expect(UsageChartView.hoverLabel(31.96) == "32%")
     }
 }
 

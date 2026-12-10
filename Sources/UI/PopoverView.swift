@@ -358,6 +358,12 @@ struct UsageChartView: View {
         )
     }
 
+    /// "31.3%", or "32%" when the value is whole to one decimal.
+    static func hoverLabel(_ value: Double) -> String {
+        let tenths = (value * 10).rounded() / 10
+        return tenths == tenths.rounded() ? "\(Int(tenths))%" : String(format: "%.1f%%", tenths)
+    }
+
     private static func colorForPct(_ pct: Double) -> Color {
         let t = min(max(pct / 100.0, 0), 1)
         if t < 0.5 {
@@ -430,7 +436,7 @@ struct UsageChartView: View {
                 .foregroundStyle(Self.colorForPct(hover.value))
                 .symbolSize(40)
                 .annotation(position: hover.value > 75 ? .bottom : .top) {
-                    Text("\(Int(hover.value.rounded()))%")
+                    Text(Self.hoverLabel(hover.value))
                         .font(.caption2.monospacedDigit().bold())
                         .padding(.horizontal, 4)
                         .padding(.vertical, 2)
