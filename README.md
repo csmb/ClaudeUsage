@@ -40,5 +40,7 @@ Or open in Xcode and press `⌘R`.
 |---|---|
 | Menu bar shows "…" permanently | Open the popover and check the error banner |
 | "Item not found" error | Make sure you are logged in to Claude Code (`claude login`) |
-| "Rate limited" error | Wait 30s — the cooldown will re-enable the refresh button |
+| "Rate limited" error | Nothing to do: the app waits for the server's Retry-After (never less than its normal interval, doubling on repeats, up to 30 min) |
+| "Sign-in has expired" error | Run `claude` in Terminal; the app picks up the refreshed token on its next poll |
+| Menu bar numbers turn grey | No successful update for a while (offline, expired sign-in); open the popover to see why |
 | Stale icon in Finder after update | Run `killall Finder && killall Dock` |

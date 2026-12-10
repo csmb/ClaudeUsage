@@ -20,10 +20,6 @@ enum DemoCapture {
 
     /// Captures a rect given in AppKit screen coordinates (origin bottom-left).
     static func capture(screenRect: NSRect, to url: URL) async {
-        guard #available(macOS 14.0, *) else {
-            report("screenshots require macOS 14 or later", url)
-            return
-        }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(
                 false,
@@ -59,10 +55,6 @@ enum DemoCapture {
     /// Captures a single window on its own, so the PNG has a transparent
     /// background and the popover keeps its rounded corners and arrow.
     static func capture(windowNumber: Int, to url: URL) async {
-        guard #available(macOS 14.0, *) else {
-            report("screenshots require macOS 14 or later", url)
-            return
-        }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(
                 false,
@@ -85,10 +77,8 @@ enum DemoCapture {
             config.showsCursor     = false
             config.backgroundColor = .clear
             config.captureResolution = .best
-            if #available(macOS 14.2, *) {
-                config.ignoreShadowsSingleWindow = true
-                config.ignoreGlobalClipSingleWindow = true
-            }
+            config.ignoreShadowsSingleWindow = true
+            config.ignoreGlobalClipSingleWindow = true
 
             let image = try await SCScreenshotManager.captureImage(
                 contentFilter: filter,
