@@ -115,8 +115,8 @@ struct SurfaceSlice: Identifiable, Equatable {
     let timestamp: Date
     let key:       String
     let value:     Double
-    /// Bucket index of the first point of this slice's unbroken run of data
-    /// (see ChartGaps). Data-derived, like `id`.
+    /// Bucket index of the first point of this slice's unbroken run of data,
+    /// or -1 for the oldest run (see ChartGaps.runKeys). Data-derived, like `id`.
     let segment:   Int
 }
 
@@ -125,12 +125,14 @@ struct SurfaceSlice: Identifiable, Equatable {
 enum UsageDelta {
 
     /// How much of a window's limit was used across `values` (oldest first):
-    /// the sum of every rise. A fall can only be a reset, after which the new
-    /// value is all fresh usage.
+    /// the sum of every rise. A fall to under half is a reset, after which the
+    /// new value is all fresh usage; a smaller fall (a whole number followed
+    /// by the precise value, or a server correction) adds nothing.
     static func consumed(_ values: [Double]) -> Double {
         zip(values, values.dropFirst()).reduce(0) { total, pair in
             let (before, after) = pair
-            return total + (after >= before ? after - before : after)
+            if after >= before { return total + after - before }
+            return total + (after < before / 2 ? after : 0)
         }
     }
 }
@@ -145,19 +147,24 @@ enum ChartGaps {
     /// 5 minutes apart, so 15 minutes means at least two missed.
     static let threshold: TimeInterval = 15 * 60
 
-    /// For each timestamp (sorted ascending), the first timestamp of its run.
-    /// Use it as a chart's series key: it depends only on the data.
-    static func runStarts(_ sorted: [Date]) -> [Date] {
-        var starts: [Date] = []
-        starts.reserveCapacity(sorted.count)
+    /// For each timestamp (sorted ascending), a key for its run, to use as a
+    /// chart's series key: the run's first timestamp, except that the oldest
+    /// run is always `.distantPast`. The history drops its oldest point on
+    /// every poll, and a key taken from that point would change each time.
+    /// A run's key changes only when every run before it has aged out.
+    static func runKeys(_ sorted: [Date]) -> [Date] {
+        var keys: [Date] = []
+        keys.reserveCapacity(sorted.count)
         for (i, t) in sorted.enumerated() {
-            if i > 0, t.timeIntervalSince(sorted[i - 1]) <= threshold {
-                starts.append(starts[i - 1])
+            if i == 0 {
+                keys.append(.distantPast)
+            } else if t.timeIntervalSince(sorted[i - 1]) <= threshold {
+                keys.append(keys[i - 1])
             } else {
-                starts.append(t)
+                keys.append(t)
             }
         }
-        return starts
+        return keys
     }
 }
 
@@ -200,12 +207,12 @@ enum SurfaceStack {
             // drawing it as 0 would put the stack under the Total line.
             return !(shares.values.reduce(0, +) == 0 && pct > 0)
         }.sorted { $0.timestamp < $1.timestamp }
-        let runStarts = ChartGaps.runStarts(usable.map(\.timestamp))
+        let runKeys = ChartGaps.runKeys(usable.map(\.timestamp))
 
         // Ascending order, so the last point written to a bucket is its latest.
         var lastInBucket: [Int: (point: UsageDataPoint, segment: Int)] = [:]
-        for (p, start) in zip(usable, runStarts) where p.timestamp >= since {
-            lastInBucket[bucketIndex(p.timestamp)] = (p, bucketIndex(start))
+        for (p, key) in zip(usable, runKeys) where p.timestamp >= since {
+            lastInBucket[bucketIndex(p.timestamp)] = (p, key == .distantPast ? -1 : bucketIndex(key))
         }
         let keys = ordered(lastInBucket.values.flatMap { $0.point.surfaceShares!.keys })
 

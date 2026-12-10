@@ -15,15 +15,18 @@ final class HistoryService {
         return e
     }()
 
+    /// The file is re-read on every append, so decoding must be cheap: one
+    /// pair of formatters for the whole file, whole seconds (what the encoder
+    /// writes) tried first. Making two formatters per date and trying
+    /// fractional seconds first took ~2 s for a week at 2-minute polls.
     private let decoder: JSONDecoder = {
         let d = JSONDecoder()
+        let whole = ISO8601DateFormatter()
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         d.dateDecodingStrategy = .custom { dec in
             let str = try dec.singleValueContainer().decode(String.self)
-            let full = ISO8601DateFormatter()
-            full.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            if let date = full.date(from: str) { return date }
-            let basic = ISO8601DateFormatter()
-            if let date = basic.date(from: str) { return date }
+            if let date = whole.date(from: str) ?? fractional.date(from: str) { return date }
             throw DecodingError.dataCorruptedError(
                 in: try dec.singleValueContainer(),
                 debugDescription: "Cannot parse date: \(str)"
@@ -33,11 +36,15 @@ final class HistoryService {
     }()
 
     private let historyURL: URL
+    /// The file's modification date as of our last read or write. If it still
+    /// matches, nobody else has written and append needn't re-read.
+    private var knownModificationDate: Date?
 
     // MARK: - Init
 
     init(fileURL: URL = HistoryService.defaultURL) {
         historyURL = fileURL
+        knownModificationDate = modificationDate()
         points = loadFromDisk().filter {
             Date().timeIntervalSince($0.timestamp) <= Self.maxAge
         }
@@ -50,8 +57,9 @@ final class HistoryService {
     /// loaded, and overwriting would drop its points.
     func append(from response: UsageResponse) {
         let now = Date()
+        let onDisk = modificationDate() == knownModificationDate ? [] : loadFromDisk()
         var byID: [UUID: UsageDataPoint] = [:]
-        for p in loadFromDisk() + points + [UsageDataPoint(response: response, at: now)] {
+        for p in onDisk + points + [UsageDataPoint(response: response, at: now)] {
             byID[p.id] = p
         }
         points = byID.values
@@ -73,6 +81,11 @@ final class HistoryService {
     private func saveToDisk() {
         guard let data = try? encoder.encode(points) else { return }
         try? data.write(to: historyURL, options: .atomic)
+        knownModificationDate = modificationDate()
+    }
+
+    private func modificationDate() -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: historyURL.path))?[.modificationDate] as? Date
     }
 
     static let defaultURL: URL = {

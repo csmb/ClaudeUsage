@@ -573,11 +573,20 @@ struct ChartGapsTests {
     private func dates(_ ts: [TimeInterval]) -> [Date] { ts.map { Date(timeIntervalSinceReferenceDate: $0) } }
 
     @Test @MainActor func runsBreakAfterLongGaps() {
-        #expect(ChartGaps.runStarts(dates([0, 300, 600, 2400, 2700])) == dates([0, 0, 0, 2400, 2400]))
+        #expect(ChartGaps.runKeys(dates([0, 300, 600, 2400, 2700]))
+                == [.distantPast, .distantPast, .distantPast] + dates([2400, 2400]))
     }
 
     @Test @MainActor func gapOfExactlyThreshold_doesNotBreak() {
-        #expect(ChartGaps.runStarts(dates([0, 900])) == dates([0, 0]))
+        #expect(ChartGaps.runKeys(dates([0, 900])) == [.distantPast, .distantPast])
+    }
+
+    /// The history drops its oldest point on every poll. Keyed by its first
+    /// timestamp, the oldest run would get a new series key each time.
+    @Test @MainActor func oldestRunKey_survivesPruning() {
+        let all    = ChartGaps.runKeys(dates([0, 300, 600, 3000, 3300]))
+        let pruned = ChartGaps.runKeys(dates([300, 600, 3000, 3300]))
+        #expect(Array(all.dropFirst()) == pruned)
     }
 }
 
@@ -602,6 +611,12 @@ struct UsageDeltaTests {
 
     @Test @MainActor func empty() {
         #expect(UsageDelta.consumed([]) == 0)
+    }
+
+    /// A small fall (a whole number followed by the precise value, or a
+    /// server correction) is not a reset and adds nothing.
+    @Test @MainActor func smallDip_isNotAReset() {
+        #expect(abs(UsageDelta.consumed([42, 41.2, 41.5]) - 0.3) < 1e-9)
     }
 }
 
@@ -698,6 +713,27 @@ struct HistoryServiceTests {
         #expect(HistoryService(fileURL: url).points.count == 2)
     }
 
+    /// append re-reads the file (another copy may have written it), so the
+    /// decode must be cheap: it used to take ~2 s for a week at 2-minute polls,
+    /// on the main thread, on every poll.
+    @Test @MainActor func loadingAWeekAtTwoMinutePolls_isFast() throws {
+        let url = temporaryURL(); defer { try? FileManager.default.removeItem(at: url) }
+        let start = Date().addingTimeInterval(-7 * 86400 + 600)
+        let points = (0..<5040).map { i in
+            UsageDataPoint(id: UUID(), timestamp: start.addingTimeInterval(Double(i) * 120),
+                           fiveHourPct: 10, sevenDayPct: 20, sevenDayOpusPct: nil,
+                           surfaceShares: ["claude_code": 60, "chat": 40])
+        }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(points).write(to: url)
+
+        let began = Date()
+        let loaded = HistoryService(fileURL: url)
+        #expect(loaded.points.count == 5040)
+        #expect(Date().timeIntervalSince(began) < 0.5)
+    }
+
     @Test @MainActor func append_keepsTimeOrder() {
         let url = temporaryURL(); defer { try? FileManager.default.removeItem(at: url) }
         let a = HistoryService(fileURL: url)
@@ -706,6 +742,53 @@ struct HistoryServiceTests {
         b.append(from: response)
         #expect(b.points.count == 2)
         #expect(b.points.map(\.timestamp) == b.points.map(\.timestamp).sorted())
+    }
+}
+
+// MARK: - Refresh failure paths
+
+struct RefreshFailureTests {
+
+    /// A 429 left the next try to the regular timer, whose tick usually
+    /// landed just before the wait ended and was dropped: a whole extra
+    /// interval after the countdown reached zero.
+    @Test @MainActor func rateLimit_retriesAtTheDeadline() async throws {
+        let s = AppState(fetch: { throw APIError.rateLimited(retryAfter: 60) })
+        s.polling.onTick = nil
+        s.startPolling()
+        defer { s.polling.stop() }
+        await s.refresh()
+        let until = try #require(s.rateLimitedUntil)
+        let fire = try #require(s.polling.pendingRetryFireDate)
+        #expect(fire >= until)
+        #expect(fire.timeIntervalSince(until) < 1)
+    }
+
+    /// Failures before sleep used up the quick retries meant for wake.
+    @Test @MainActor func restart_rearmsQuickRetries() async {
+        let s = AppState(fetch: { throw APIError.networkError(URLError(.notConnectedToInternet)) })
+        s.polling.onTick = nil
+        s.startPolling()
+        defer { s.polling.stop() }
+        for _ in 0..<3 { await s.refresh() }
+        s.polling.cancelRetry()   // as if the last retry had fired
+        await s.refresh()
+        #expect(!s.polling.hasPendingRetry)
+        s.polling.stop()
+        s.startPolling()          // wake
+        await s.refresh()
+        #expect(s.polling.hasPendingRetry)
+    }
+
+    /// The Settings override wasn't applied until the first successful fetch.
+    @Test @MainActor func startPolling_appliesTheNormalInterval() {
+        let s = AppState(fetch: { throw APIError.httpError(0) })
+        s.polling.onTick = nil
+        s.usageResponse = UsageResponse(fiveHour: UsageWindow(utilization: 95, resetsAt: nil),
+                                        sevenDay: nil, sevenDayOpus: nil)
+        s.startPolling()
+        defer { s.polling.stop() }
+        #expect(s.polling.interval == s.normalPollInterval)
     }
 }
 

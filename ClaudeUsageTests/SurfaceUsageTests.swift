@@ -238,7 +238,7 @@ struct SurfaceStackTests {
 
     @Test func segments_breakAtGaps() {
         let slices = SurfaceStack.slices(from: runsWithAGap, since: distantPast)
-        #expect(Set(slices.map(\.segment)) == [100, 106])
+        #expect(Set(slices.map(\.segment)) == [-1, 106])
     }
 
     /// A run keeps its id when the window's start cuts into it, so series
@@ -246,7 +246,7 @@ struct SurfaceStackTests {
     @Test func segmentIDs_dontDependOnSince() {
         let all = SurfaceStack.slices(from: runsWithAGap, since: distantPast)
         let cut = SurfaceStack.slices(from: runsWithAGap, since: Date(timeIntervalSinceReferenceDate: 1800 * 101))
-        #expect(Set(cut.map(\.segment)) == [100, 106])
+        #expect(Set(cut.map(\.segment)) == [-1, 106])
         for s in cut { #expect(all.first { $0.id == s.id }?.segment == s.segment) }
     }
 
@@ -316,7 +316,7 @@ struct DemoSurfaceTests {
     /// or the 7 Day charts draw only their last few hours.
     @Test func demoHistory_hasNoGaps() {
         let history = DemoData.snapshot(for: .mixed, now: Date(timeIntervalSinceReferenceDate: 800_000_000)).history
-        #expect(Set(ChartGaps.runStarts(history.map(\.timestamp))).count == 1)
+        #expect(Set(ChartGaps.runKeys(history.map(\.timestamp))).count == 1)
     }
 }
 

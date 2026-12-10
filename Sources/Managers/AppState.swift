@@ -38,7 +38,8 @@ final class AppState: ObservableObject {
     // MARK: - Dependencies
 
     let settings       = AppSettings()
-    let api            = APIService()
+    /// The usage fetch; injectable so tests can drive refresh()'s failure paths.
+    private let fetch: () async throws -> UsageFetchResult
     let cache          = CacheService()
     let history        = HistoryService()
     let polling:       PollingManager
@@ -67,7 +68,9 @@ final class AppState: ObservableObject {
 
     // MARK: - Init
 
-    init() {
+    init(fetch: (() async throws -> UsageFetchResult)? = nil) {
+        let api = APIService()
+        self.fetch = fetch ?? { try await api.fetchUsage() }
         self.polling = PollingManager()
         polling.onTick = { [weak self] in
             Task { await self?.refresh() }
@@ -102,6 +105,17 @@ final class AppState: ObservableObject {
         usageHistory = history.points
     }
 
+    // MARK: - Polling
+
+    /// Starts (or restarts, after wake) polling at the normal interval, with a
+    /// fresh set of quick retries: failures before sleep mustn't use up the
+    /// ones meant for the network coming back after wake.
+    func startPolling() {
+        transientFailures = 0
+        polling.updateInterval(normalPollInterval)
+        polling.start()
+    }
+
     // MARK: - Refresh
 
     func refresh() async {
@@ -111,7 +125,7 @@ final class AppState: ObservableObject {
         defer { isLoading = false }
 
         do {
-            let result = try await api.fetchUsage()
+            let result = try await fetch()
             usageResponse = result.response
             fetchedAt     = Date()
             lastFetchedAt = Date()
@@ -142,13 +156,16 @@ final class AppState: ObservableObject {
             let mins = Int(backoff / 60)
             self.error = mins > 0 ? "Rate limited — retrying in \(mins)m" : "Rate limited"
             polling.updateInterval(backoff)
+            // Retry exactly when the wait ends; a regular tick could land a
+            // moment early, be refused, and add a whole interval.
+            polling.scheduleRetry(after: backoff)
         } catch {
             self.error = error.localizedDescription
             // Keep showing cached data if available. A failure a retry could
             // soon fix (no network yet after wake) gets a few quick retries
             // instead of waiting out a whole interval.
-            if (error as? APIError)?.isTransient == true, transientFailures < Self.retryDelays.count {
-                polling.scheduleRetry(after: Self.retryDelays[transientFailures])
+            if (error as? APIError)?.isTransient == true, transientFailures < Self.retryDelays.count,
+               polling.scheduleRetry(after: Self.retryDelays[transientFailures]) {
                 transientFailures += 1
             }
         }

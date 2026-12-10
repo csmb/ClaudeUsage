@@ -142,8 +142,8 @@ struct PopoverView: View {
         }
     }
 
-    /// The last `hours` of one field, each point tagged with the start of its
-    /// unbroken run (see ChartGaps). Runs are found over the whole history,
+    /// The last `hours` of one field, each point tagged with its unbroken
+    /// run's key (see ChartGaps.runKeys). Runs are found over the whole history,
     /// before the cut, so series keys never follow the clock. Points without
     /// a value are left out rather than drawn as 0.
     private func chartPoints(
@@ -154,8 +154,8 @@ struct PopoverView: View {
         let valued = state.usageHistory.compactMap { pt in
             pt[keyPath: field].map { (timestamp: pt.timestamp, pct: $0) }
         }
-        let starts = ChartGaps.runStarts(valued.map(\.timestamp))
-        return zip(valued, starts)
+        let keys = ChartGaps.runKeys(valued.map(\.timestamp))
+        return zip(valued, keys)
             .filter { $0.0.timestamp >= cutoff }
             .map { (timestamp: $0.0.timestamp, pct: $0.0.pct, segment: $0.1) }
     }

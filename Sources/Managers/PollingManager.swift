@@ -19,6 +19,7 @@ final class PollingManager {
 
     var hasScheduledTimer: Bool { timer != nil }
     var hasPendingRetry:   Bool { retryTimer != nil }
+    var pendingRetryFireDate: Date? { retryTimer?.fireDate }
 
     // MARK: - Start / Stop
 
@@ -48,10 +49,12 @@ final class PollingManager {
 
     // MARK: - Quick retry
 
-    /// One extra tick after `delay`, for a failure a retry may soon fix
-    /// (e.g. the network not back yet after wake). Ignored while stopped.
-    func scheduleRetry(after delay: TimeInterval) {
-        guard isRunning else { return }
+    /// One extra tick after `delay`: for a failure a retry may soon fix (the
+    /// network not back yet after wake), or at the end of a rate-limit wait.
+    /// Ignored while stopped; returns whether it was scheduled.
+    @discardableResult
+    func scheduleRetry(after delay: TimeInterval) -> Bool {
+        guard isRunning else { return false }
         cancelRetry()
         let retry = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -61,6 +64,7 @@ final class PollingManager {
         }
         RunLoop.main.add(retry, forMode: .common)
         retryTimer = retry
+        return true
     }
 
     func cancelRetry() {

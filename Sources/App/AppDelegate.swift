@@ -46,7 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // KeychainService serves its cached token until it is within its
         // expiry buffer; an early CLI rotation surfaces as a 401, which
         // re-reads the keychain on retry.
-        appState.polling.start()
+        appState.startPolling()
 
         // Listen for sleep/wake
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -77,7 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pendingWakeStart?.cancel()
         let start = DispatchWorkItem { [weak self] in
             self?.pendingWakeStart = nil
-            self?.appState.polling.start()
+            self?.appState.startPolling()
         }
         pendingWakeStart = start
         DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: start)
