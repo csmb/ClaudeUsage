@@ -395,6 +395,30 @@ struct APIErrorTests {
     }
 }
 
+// MARK: - Rate-limit backoff
+
+/// A 429 used to set the poll interval to Retry-After (default 60 s), which at
+/// low usage made the app poll five times faster while rate limited.
+struct RateLimitBackoffTests {
+
+    @Test @MainActor func neverShorterThanTheNormalInterval() {
+        #expect(AppState.rateLimitBackoff(retryAfter: 60, normalInterval: 300, consecutive: 1) == 300)
+    }
+
+    @Test @MainActor func honoursALongerRetryAfter() {
+        #expect(AppState.rateLimitBackoff(retryAfter: 600, normalInterval: 300, consecutive: 1) == 600)
+    }
+
+    @Test @MainActor func doublesOnRepeated429s() {
+        #expect(AppState.rateLimitBackoff(retryAfter: 60, normalInterval: 300, consecutive: 2) == 600)
+        #expect(AppState.rateLimitBackoff(retryAfter: 60, normalInterval: 300, consecutive: 3) == 1200)
+    }
+
+    @Test @MainActor func isCappedAtHalfAnHour() {
+        #expect(AppState.rateLimitBackoff(retryAfter: 60, normalInterval: 300, consecutive: 10) == 1800)
+    }
+}
+
 /// A keychain file that exists for one test. `security create-keychain` makes
 /// a legacy keychain without partition lists, which is all these tests need:
 /// they check how we drive security(1), not how macOS guards the item.

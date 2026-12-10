@@ -49,6 +49,7 @@ final class AppState: ObservableObject {
     /// poll interval.
     static let retryDelays: [TimeInterval] = [10, 30, 60]
     private var transientFailures = 0
+    private var consecutive429s   = 0
     private var cancellables: Set<AnyCancellable> = []
 
     // MARK: - Notification state
@@ -109,6 +110,7 @@ final class AppState: ObservableObject {
             error            = nil
             rateLimitedUntil = nil
             transientFailures = 0
+            consecutive429s   = 0
             polling.cancelRetry()
             cache.save(result.response)
             history.append(from: result.response)
@@ -124,7 +126,9 @@ final class AppState: ObservableObject {
             checkNotifications(for: result.response)
 
         } catch APIError.rateLimited(let retryAfter) {
-            let backoff = max(60, retryAfter)
+            consecutive429s += 1
+            let backoff = Self.rateLimitBackoff(retryAfter: retryAfter, normalInterval: normalPollInterval,
+                                                consecutive: consecutive429s)
             rateLimitedUntil = Date().addingTimeInterval(backoff)
             let mins = Int(backoff / 60)
             self.error = mins > 0 ? "Rate limited — retrying in \(mins)m" : "Rate limited"
@@ -142,6 +146,15 @@ final class AppState: ObservableObject {
     }
 
     // MARK: - Computed Helpers
+
+    /// How long to wait after a 429: never less than the normal interval (a
+    /// short Retry-After must not speed polling up), doubling with each
+    /// consecutive 429, capped at half an hour.
+    static func rateLimitBackoff(retryAfter: TimeInterval, normalInterval: TimeInterval,
+                                 consecutive: Int) -> TimeInterval {
+        let base = max(retryAfter, normalInterval)
+        return min(1800, base * pow(2, Double(max(consecutive, 1) - 1)))
+    }
 
     /// The poll interval when nothing is wrong: the Settings override if set,
     /// otherwise the current utilization level's.
