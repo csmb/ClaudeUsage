@@ -313,6 +313,33 @@ struct UsageChartViewTests {
     }
 }
 
+// MARK: - PopoverClock
+
+/// The popover's once-a-second clock must only run while it is on screen:
+/// closed, it re-rendered every chart each second (~3% CPU around the clock).
+struct PopoverClockTests {
+
+    @Test @MainActor func startsStopped() {
+        #expect(!PopoverClock().isRunning)
+    }
+
+    @Test @MainActor func start_refreshesNow() {
+        let clock = PopoverClock()
+        let before = Date()
+        clock.start()
+        defer { clock.stop() }
+        #expect(clock.isRunning)
+        #expect(clock.now >= before)
+    }
+
+    @Test @MainActor func stop_stopsTicking() {
+        let clock = PopoverClock()
+        clock.start()
+        clock.stop()
+        #expect(!clock.isRunning)
+    }
+}
+
 /// A keychain file that exists for one test. `security create-keychain` makes
 /// a legacy keychain without partition lists, which is all these tests need:
 /// they check how we drive security(1), not how macOS guards the item.

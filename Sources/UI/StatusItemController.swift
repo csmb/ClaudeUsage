@@ -13,6 +13,8 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private var appState:  AppState
     private var cancellables: Set<AnyCancellable> = []
     private var eventMonitor: Any?
+    /// Drives the popover's countdowns. Runs only while the popover is shown.
+    private let clock = PopoverClock()
 
     /// Windows the screenshot harness needs to locate. Nil until shown.
     var statusWindow: NSWindow? { statusItem.button?.window }
@@ -62,6 +64,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             rootView: PopoverView()
                 .environmentObject(appState)
                 .environmentObject(appState.settings)
+                .environmentObject(clock)
         )
         hc.sizingOptions = .preferredContentSize
         popover.contentViewController = hc
@@ -121,10 +124,54 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
 
     // MARK: - NSPopoverDelegate
 
+    func popoverWillShow(_ notification: Notification) {
+        clock.start()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        clock.stop()
+    }
+
     func popoverWillClose(_ notification: Notification) {
         if let monitor = eventMonitor {
             NSEvent.removeMonitor(monitor)
             eventMonitor = nil
         }
+    }
+}
+
+// MARK: - PopoverClock
+
+/// The popover's notion of "now", ticking once a second for its countdowns.
+///
+/// The popover's SwiftUI view lives as long as the app, so a clock owned by
+/// the view kept re-rendering every chart each second even while the popover
+/// was closed (~3% CPU around the clock). This one runs only between
+/// popoverWillShow and popoverDidClose.
+@MainActor
+final class PopoverClock: ObservableObject {
+
+    @Published private(set) var now = Date()
+
+    private var timer: Timer?
+
+    var isRunning: Bool { timer != nil }
+
+    /// Jumps to the current time at once, then ticks every second.
+    func start() {
+        now = Date()
+        timer?.invalidate()
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.now = Date() }
+        }
+        timer.tolerance = 0.1
+        // .common keeps it ticking while the user scrolls or hovers a chart.
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
     }
 }

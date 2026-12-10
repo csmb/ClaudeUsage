@@ -7,10 +7,10 @@ struct PopoverView: View {
 
     @EnvironmentObject private var state:    AppState
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var clock:    PopoverClock
     @Environment(\.openSettings) private var openSettings
-    @State private var now = Date()
 
-    let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    private var now: Date { clock.now }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -28,7 +28,6 @@ struct PopoverView: View {
         }
         .padding(16)
         .frame(minWidth: 300, idealWidth: 340, maxWidth: 500)
-        .onReceive(timer) { t in now = t }
         .onAppear {
             // Screenshot runs open Settings through the same path as the gear
             // button, which is the only one SwiftUI reliably answers.
