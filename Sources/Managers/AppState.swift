@@ -54,7 +54,16 @@ final class AppState: ObservableObject {
 
     // MARK: - Notification state
 
-    private var notifiedThresholds: Set<Int> = []
+    private static let ledgerKey = "notificationLedger"
+    /// Which thresholds each window has announced; persisted so a relaunch
+    /// doesn't announce them again.
+    private var ledger: NotificationLedger = {
+        guard let data = UserDefaults.standard.data(forKey: AppState.ledgerKey),
+              let saved = try? JSONDecoder().decode(NotificationLedger.self, from: data) else {
+            return NotificationLedger()
+        }
+        return saved
+    }()
 
     // MARK: - Init
 
@@ -278,38 +287,91 @@ final class AppState: ObservableObject {
 
     private func checkNotifications(for response: UsageResponse) {
         guard settings.notificationsEnabled else { return }
-        let pct = max(response.fiveHour?.percent ?? 0, response.sevenDay?.percent ?? 0)
-        let thresholds: [(Int, Bool)] = [
-            (75, settings.notify75),
-            (90, settings.notify90),
-            (95, settings.notify95)
+        let enabled = [(75, settings.notify75), (90, settings.notify90), (95, settings.notify95)]
+            .filter(\.1).map(\.0)
+        let windows: [(id: String, name: String, window: UsageWindow?)] = [
+            ("five_hour", "5-hour", response.fiveHour),
+            ("seven_day", "7-day", response.sevenDay),
         ]
-        for (threshold, enabled) in thresholds where enabled {
-            if pct >= threshold && !notifiedThresholds.contains(threshold) {
-                notifiedThresholds.insert(threshold)
-                sendNotification(
-                    title: "Claude Usage at \(threshold)%",
-                    body:  "You have used \(pct)% of your Claude Code quota."
-                )
-            } else if pct < threshold {
-                notifiedThresholds.remove(threshold)
-            }
+        let readings = windows.compactMap { id, name, window in
+            window.map { WindowReading(id: id, name: name, percent: $0.percent, resetsAt: $0.resetsAt) }
+        }
+        let before = ledger
+        let alerts = ledger.alerts(for: readings, enabled: enabled)
+        if ledger != before, let data = try? JSONEncoder().encode(ledger) {
+            UserDefaults.standard.set(data, forKey: Self.ledgerKey)
+        }
+        for alert in alerts {
+            sendNotification(
+                title: "Claude \(alert.windowName) usage at \(alert.threshold)%",
+                body:  "You've used \(alert.percent)% of your \(alert.windowName) limit."
+            )
         }
     }
 
     private func sendNotification(title: String, body: String) {
-        let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            guard granted else { return }
+        Task {
+            let center = UNUserNotificationCenter.current()
+            guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
             let content   = UNMutableNotificationContent()
             content.title = title
             content.body  = body
-            let request = UNNotificationRequest(
-                identifier: UUID().uuidString,
-                content:    content,
-                trigger:    nil   // deliver immediately
-            )
-            center.add(request)
+            // trigger nil: deliver immediately
+            try? await center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        }
+    }
+}
+
+// MARK: - Threshold notifications
+
+/// One window's current reading, for the notification check.
+struct WindowReading {
+    let id:       String   // "five_hour", "seven_day"
+    let name:     String   // "5-hour", "7-day"
+    let percent:  Int
+    let resetsAt: Date?
+}
+
+struct ThresholdAlert: Equatable {
+    let windowName: String
+    let threshold:  Int
+    let percent:    Int
+}
+
+/// The highest threshold each window has announced, so each crossing is
+/// announced once per window (until it resets) and only the highest new one
+/// is sent when several are crossed at once.
+struct NotificationLedger: Codable, Equatable {
+
+    struct Entry: Codable, Equatable {
+        let resetsAt:  Date?
+        let threshold: Int
+    }
+
+    private(set) var fired: [String: Entry] = [:]
+
+    /// resets_at moves by a fraction of a second between polls; two windows
+    /// of the same kind reset at least 5 hours apart.
+    private static let sameWindowTolerance: TimeInterval = 3600
+
+    mutating func alerts(for readings: [WindowReading], enabled: [Int]) -> [ThresholdAlert] {
+        readings.compactMap { reading in
+            if let entry = fired[reading.id],
+               !Self.sameWindow(entry.resetsAt, reading.resetsAt) || reading.percent < entry.threshold {
+                fired[reading.id] = nil   // a new window, or usage fell: re-arm
+            }
+            guard let crossed = enabled.filter({ reading.percent >= $0 }).max(),
+                  crossed > (fired[reading.id]?.threshold ?? 0) else { return nil }
+            fired[reading.id] = Entry(resetsAt: reading.resetsAt, threshold: crossed)
+            return ThresholdAlert(windowName: reading.name, threshold: crossed, percent: reading.percent)
+        }
+    }
+
+    private static func sameWindow(_ a: Date?, _ b: Date?) -> Bool {
+        switch (a, b) {
+        case (nil, nil):         return true
+        case let (a?, b?):       return abs(a.timeIntervalSince(b)) < sameWindowTolerance
+        default:                 return false
         }
     }
 }

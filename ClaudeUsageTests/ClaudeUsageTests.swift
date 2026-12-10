@@ -605,6 +605,77 @@ struct UsageDeltaTests {
     }
 }
 
+// MARK: - Threshold notifications
+
+/// Notifications used to repeat after every relaunch, arrive three at once,
+/// and stay silent for the 7-day window once the 5-hour one had fired.
+struct NotificationLedgerTests {
+
+    private let reset = Date(timeIntervalSinceReferenceDate: 812_345_678)
+    private let all = [75, 90, 95]
+
+    private func fiveHour(_ pct: Int, resetsAt: Date?) -> WindowReading {
+        WindowReading(id: "five_hour", name: "5-hour", percent: pct, resetsAt: resetsAt)
+    }
+
+    private func sevenDay(_ pct: Int) -> WindowReading {
+        WindowReading(id: "seven_day", name: "7-day", percent: pct, resetsAt: reset.addingTimeInterval(4 * 86400))
+    }
+
+    @Test @MainActor func firstCrossing_alertsOnlyTheHighest() {
+        var ledger = NotificationLedger()
+        #expect(ledger.alerts(for: [fiveHour(96, resetsAt: reset)], enabled: all)
+                == [ThresholdAlert(windowName: "5-hour", threshold: 95, percent: 96)])
+    }
+
+    @Test @MainActor func sameWindow_doesNotRepeat() {
+        var ledger = NotificationLedger()
+        _ = ledger.alerts(for: [fiveHour(80, resetsAt: reset)], enabled: all)
+        #expect(ledger.alerts(for: [fiveHour(82, resetsAt: reset)], enabled: all).isEmpty)
+    }
+
+    @Test @MainActor func higherThreshold_inSameWindow_alerts() {
+        var ledger = NotificationLedger()
+        _ = ledger.alerts(for: [fiveHour(80, resetsAt: reset)], enabled: all)
+        #expect(ledger.alerts(for: [fiveHour(91, resetsAt: reset)], enabled: all).map(\.threshold) == [90])
+    }
+
+    @Test @MainActor func newWindow_rearms() {
+        var ledger = NotificationLedger()
+        _ = ledger.alerts(for: [fiveHour(80, resetsAt: reset)], enabled: all)
+        let next = reset.addingTimeInterval(5 * 3600)
+        #expect(ledger.alerts(for: [fiveHour(80, resetsAt: next)], enabled: all).map(\.threshold) == [75])
+    }
+
+    /// The live API's resets_at moves by a fraction of a second between polls.
+    @Test @MainActor func resetJitter_isSameWindow() {
+        var ledger = NotificationLedger()
+        _ = ledger.alerts(for: [fiveHour(80, resetsAt: reset)], enabled: all)
+        #expect(ledger.alerts(for: [fiveHour(80, resetsAt: reset.addingTimeInterval(0.7))], enabled: all).isEmpty)
+    }
+
+    @Test @MainActor func windowsAreIndependent() {
+        var ledger = NotificationLedger()
+        _ = ledger.alerts(for: [fiveHour(80, resetsAt: reset), sevenDay(40)], enabled: all)
+        #expect(ledger.alerts(for: [fiveHour(80, resetsAt: reset), sevenDay(76)], enabled: all)
+                == [ThresholdAlert(windowName: "7-day", threshold: 75, percent: 76)])
+    }
+
+    @Test @MainActor func disabledThreshold_isIgnored() {
+        var ledger = NotificationLedger()
+        #expect(ledger.alerts(for: [fiveHour(80, resetsAt: reset)], enabled: [90, 95]).isEmpty)
+    }
+
+    /// Persisted, so a relaunch doesn't announce the same crossing again.
+    @Test @MainActor func ledger_roundTripsThroughJSON() throws {
+        var ledger = NotificationLedger()
+        _ = ledger.alerts(for: [fiveHour(80, resetsAt: reset)], enabled: all)
+        var restored = try JSONDecoder().decode(NotificationLedger.self, from: JSONEncoder().encode(ledger))
+        #expect(restored == ledger)
+        #expect(restored.alerts(for: [fiveHour(80, resetsAt: reset)], enabled: all).isEmpty)
+    }
+}
+
 /// A keychain file that exists for one test. `security create-keychain` makes
 /// a legacy keychain without partition lists, which is all these tests need:
 /// they check how we drive security(1), not how macOS guards the item.
