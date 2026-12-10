@@ -50,7 +50,7 @@ struct PopoverView: View {
             .buttonStyle(.plain)
             .help("Open usage in browser")
             Spacer()
-            if let status = state.statusLine {
+            if let status = state.statusLine(at: now) {
                 Text(status.text)
                     .font(.caption2)
                     .foregroundColor(status.isWarning ? .orange : .secondary)
@@ -91,7 +91,7 @@ struct PopoverView: View {
 
     private func usageCards(_ response: UsageResponse) -> some View {
         VStack(spacing: 8) {
-            if let w = response.fiveHour {
+            if let w = response.fiveHour?.asOf(now) {
                 let lastHourData = chartPoints(field: \.fiveHourPct, hours: 1)
                 if lastHourData.count >= 2 {
                     UsageCard(
@@ -111,7 +111,7 @@ struct PopoverView: View {
                     windowHours: 5
                 )
             }
-            if let w = response.sevenDay {
+            if let w = response.sevenDay?.asOf(now) {
                 UsageCard(
                     label:       "7 Day Window",
                     window:      w,
@@ -127,7 +127,7 @@ struct PopoverView: View {
                     )
                 )
             }
-            if let w = response.sevenDayOpus {
+            if let w = response.sevenDayOpus?.asOf(now) {
                 UsageCard(
                     label:       "Opus (7 Day)",
                     window:      w,

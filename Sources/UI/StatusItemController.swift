@@ -15,6 +15,9 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private var eventMonitor: Any?
     /// Drives the popover's countdowns. Runs only while the popover is shown.
     private let clock = PopoverClock()
+    /// Re-evaluates the menu-bar title: reset times and staleness arrive with
+    /// the clock, not with a state change.
+    private var titleTimer: Timer?
 
     /// Windows the screenshot harness needs to locate. Nil until shown.
     var statusWindow: NSWindow? { statusItem.button?.window }
@@ -44,7 +47,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
 
     private func updateStatusButton() {
         guard let button = statusItem.button else { return }
-        button.attributedTitle = appState.menuBarAttributedTitle
+        button.attributedTitle = appState.menuBarAttributedTitle(at: Date())
     }
 
     // MARK: - Popover
@@ -117,6 +120,13 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
                 self?.updateStatusButton()
             }
             .store(in: &cancellables)
+
+        let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateStatusButton() }
+        }
+        timer.tolerance = 10
+        RunLoop.main.add(timer, forMode: .common)
+        titleTimer = timer
 
         // Initial paint
         updateStatusButton()

@@ -419,6 +419,86 @@ struct RateLimitBackoffTests {
     }
 }
 
+// MARK: - Stale data and reset windows
+
+struct UsageWindowAsOfTests {
+
+    private let now = Date(timeIntervalSinceReferenceDate: 812_345_678)
+
+    @Test @MainActor func beforeReset_isUnchanged() {
+        let w = UsageWindow(utilization: 87, resetsAt: now.addingTimeInterval(60))
+        #expect(w.asOf(now).utilization == 87)
+    }
+
+    /// After its reset a window is certainly near zero, whatever we last fetched.
+    @Test @MainActor func afterReset_readsZero() {
+        let reset = now.addingTimeInterval(-60)
+        let w = UsageWindow(utilization: 87, resetsAt: reset).asOf(now)
+        #expect(w.utilization == 0)
+        #expect(w.resetsAt == reset)
+    }
+
+    @Test @MainActor func noResetTime_isUnchanged() {
+        #expect(UsageWindow(utilization: 87, resetsAt: nil).asOf(now).utilization == 87)
+    }
+}
+
+/// The menu bar used to show the last numbers in full colour however old
+/// they were, and a 5-hour window long after its reset.
+struct StalenessTests {
+
+    private let now = Date()
+
+    @MainActor private func state(fiveHour: UsageWindow, fetchedAgo: TimeInterval) -> AppState {
+        let s = AppState()
+        s.usageResponse = UsageResponse(fiveHour: fiveHour,
+                                        sevenDay: UsageWindow(utilization: 40, resetsAt: now.addingTimeInterval(86400)),
+                                        sevenDayOpus: nil)
+        s.fetchedAt = now.addingTimeInterval(-fetchedAgo)
+        s.isFromCache = false
+        s.rateLimitedUntil = nil
+        return s
+    }
+
+    private var live: UsageWindow { UsageWindow(utilization: 87, resetsAt: now.addingTimeInterval(3600)) }
+
+    @Test @MainActor func freshData_isNotStale() {
+        #expect(!state(fiveHour: live, fetchedAgo: 60).isStale(at: now))
+    }
+
+    @Test @MainActor func twelveMinutesOld_isStale() {
+        #expect(state(fiveHour: live, fetchedAgo: 12 * 60).isStale(at: now))
+    }
+
+    @Test @MainActor func noData_isNotStale() {
+        let s = AppState()
+        s.usageResponse = nil
+        s.fetchedAt = nil
+        #expect(!s.isStale(at: now))
+    }
+
+    @Test @MainActor func staleMenuBar_isGrey() {
+        let title = state(fiveHour: live, fetchedAgo: 3600).menuBarAttributedTitle(at: now)
+        var colors: [NSColor] = []
+        title.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: title.length)) { value, _, _ in
+            if let c = value as? NSColor { colors.append(c) }
+        }
+        #expect(!colors.isEmpty)
+        #expect(colors.allSatisfy { $0 == NSColor.secondaryLabelColor })
+    }
+
+    @Test @MainActor func resetWindow_readsZeroInMenuBar() {
+        let reset = UsageWindow(utilization: 87, resetsAt: now.addingTimeInterval(-3600))
+        #expect(state(fiveHour: reset, fetchedAgo: 60).menuBarAttributedTitle(at: now).string == "0% · 40%")
+    }
+
+    @Test @MainActor func statusLine_warnsWhenStale() {
+        let line = state(fiveHour: live, fetchedAgo: 47 * 60).statusLine(at: now)
+        #expect(line?.isWarning == true)
+        #expect(line?.text.hasPrefix("Updated") == true)
+    }
+}
+
 /// A keychain file that exists for one test. `security create-keychain` makes
 /// a legacy keychain without partition lists, which is all these tests need:
 /// they check how we drive security(1), not how macOS guards the item.

@@ -164,13 +164,24 @@ final class AppState: ObservableObject {
 
     var utilizationLevel: UtilizationLevel {
         guard let r = usageResponse else { return .low }
-        let f5h = r.fiveHour?.fraction ?? 0
-        let f7d = r.sevenDay?.fraction ?? 0
+        let now = Date()
+        let f5h = r.fiveHour?.asOf(now).fraction ?? 0
+        let f7d = r.sevenDay?.asOf(now).fraction ?? 0
         return UtilizationLevel(fraction: max(f5h, f7d))
     }
 
-    /// Attributed string for the menu bar button, with each window color-coded independently.
-    var menuBarAttributedTitle: NSAttributedString {
+    /// Data older than this is shown as stale: two polls missed, plus slack.
+    var staleAfter: TimeInterval { 2 * polling.interval + 60 }
+
+    /// True when there is data and it is older than `staleAfter`.
+    func isStale(at now: Date) -> Bool {
+        guard usageResponse != nil, let at = fetchedAt else { return false }
+        return now.timeIntervalSince(at) > staleAfter
+    }
+
+    /// Attributed string for the menu bar button, with each window color-coded
+    /// independently. Windows past their reset read 0%; stale data is grey.
+    func menuBarAttributedTitle(at now: Date) -> NSAttributedString {
         let font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)
 
         guard let r = usageResponse else {
@@ -179,9 +190,12 @@ final class AppState: ObservableObject {
             ])
         }
 
-        func seg(_ pct: Int, _ fraction: Double) -> NSAttributedString {
-            let color = nsColor(for: UtilizationLevel(fraction: fraction))
-            return NSAttributedString(string: "\(pct)%", attributes: [
+        let stale = isStale(at: now)
+        func seg(_ window: UsageWindow?) -> NSAttributedString {
+            let w = window?.asOf(now)
+            let color = stale ? NSColor.secondaryLabelColor
+                              : nsColor(for: UtilizationLevel(fraction: w?.fraction ?? 0))
+            return NSAttributedString(string: "\(w?.percent ?? 0)%", attributes: [
                 .font: font, .foregroundColor: color
             ])
         }
@@ -191,9 +205,9 @@ final class AppState: ObservableObject {
         ])
 
         let result = NSMutableAttributedString()
-        result.append(seg(r.fiveHour?.percent ?? 0, r.fiveHour?.fraction ?? 0))
+        result.append(seg(r.fiveHour))
         result.append(sep)
-        result.append(seg(r.sevenDay?.percent ?? 0, r.sevenDay?.fraction ?? 0))
+        result.append(seg(r.sevenDay))
         return result
     }
 
@@ -223,7 +237,11 @@ final class AppState: ObservableObject {
 
     var cacheAgeText: String? {
         guard isFromCache, let at = fetchedAt else { return nil }
-        let mins = Int(Date().timeIntervalSince(at) / 60)
+        return Self.ageText(since: at, now: Date())
+    }
+
+    private static func ageText(since at: Date, now: Date) -> String {
+        let mins = Int(now.timeIntervalSince(at) / 60)
         if mins < 1   { return "just now" }
         if mins == 1  { return "1 min ago" }
         if mins < 60  { return "\(mins) mins ago" }
@@ -231,11 +249,11 @@ final class AppState: ObservableObject {
         return "\(hrs)h ago"
     }
 
-    /// Footer status line. Prioritizes rate-limit wait over cache age / last-updated.
-    /// Returns (text, isWarning) — warning styling highlights rate limiting.
-    var statusLine: (text: String, isWarning: Bool)? {
-        if let until = rateLimitedUntil, until > Date() {
-            let remaining = Int(until.timeIntervalSinceNow)
+    /// Footer status line. Prioritizes the rate-limit wait, then flags cached
+    /// or stale data with its age. Returns (text, isWarning).
+    func statusLine(at now: Date) -> (text: String, isWarning: Bool)? {
+        if let until = rateLimitedUntil, until > now {
+            let remaining = Int(until.timeIntervalSince(now))
             let mins = remaining / 60
             let secs = remaining % 60
             let fmt: String
@@ -246,15 +264,14 @@ final class AppState: ObservableObject {
             }
             return ("Rate limited · retrying in \(fmt)", true)
         }
-        if let age = cacheAgeText {
-            return ("Cached · \(age)", false)
+        guard usageResponse != nil, let at = fetchedAt else { return nil }
+        let stale = isStale(at: now)
+        if isFromCache || stale {
+            return ("\(isFromCache ? "Cached" : "Updated") · \(Self.ageText(since: at, now: now))", stale)
         }
-        if let at = fetchedAt {
-            let f = DateFormatter()
-            f.timeStyle = .short
-            return ("Updated \(f.string(from: at))", false)
-        }
-        return nil
+        let f = DateFormatter()
+        f.timeStyle = .short
+        return ("Updated \(f.string(from: at))", false)
     }
 
     // MARK: - Notifications

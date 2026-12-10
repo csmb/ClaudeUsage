@@ -58,6 +58,13 @@ struct UsageWindow: Codable {
 
     var fraction: Double { min(utilization / 100.0, 1.0) }
     var percent:  Int    { Int(utilization.rounded()) }
+
+    /// The window as it must be at `now`: once its reset time has passed it
+    /// reads 0%, whatever was last fetched.
+    func asOf(_ now: Date) -> UsageWindow {
+        guard let resetsAt, resetsAt <= now else { return self }
+        return UsageWindow(utilization: 0, resetsAt: resetsAt)
+    }
 }
 
 // MARK: - History Data Point
