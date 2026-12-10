@@ -228,6 +228,28 @@ struct SurfaceStackTests {
         #expect(a.first?.id == "100-claude_code")
     }
 
+    /// Five-minute samples for an hour, a two-hour gap, then half an hour more.
+    private var runsWithAGap: [UsageDataPoint] {
+        let t0: TimeInterval = 1800 * 100
+        let first = stride(from: t0, through: t0 + 3600, by: 300).map { point($0, pct: 1, shares: liveShares) }
+        let second = stride(from: t0 + 10_800, through: t0 + 12_600, by: 300).map { point($0, pct: 2, shares: liveShares) }
+        return first + second
+    }
+
+    @Test func segments_breakAtGaps() {
+        let slices = SurfaceStack.slices(from: runsWithAGap, since: distantPast)
+        #expect(Set(slices.map(\.segment)) == [100, 106])
+    }
+
+    /// A run keeps its id when the window's start cuts into it, so series
+    /// keys never follow the clock.
+    @Test func segmentIDs_dontDependOnSince() {
+        let all = SurfaceStack.slices(from: runsWithAGap, since: distantPast)
+        let cut = SurfaceStack.slices(from: runsWithAGap, since: Date(timeIntervalSinceReferenceDate: 1800 * 101))
+        #expect(Set(cut.map(\.segment)) == [100, 106])
+        for s in cut { #expect(all.first { $0.id == s.id }?.segment == s.segment) }
+    }
+
     @Test func order_putsUnknownKeysLast_alphabetically() {
         #expect(SurfaceStack.ordered(["other", "zeta", "chat", "claude_widget", "claude_code", "chat"])
                 == ["claude_code", "chat", "other", "claude_widget", "zeta"])
@@ -288,6 +310,13 @@ struct DemoSurfaceTests {
             let again = DemoData.snapshot(for: scenario, now: now)
             #expect(again.history.map(\.surfaceShares) == snap.history.map(\.surfaceShares))
         }
+    }
+
+    /// Charts break lines at gaps, so demo history must be one unbroken run
+    /// or the 7 Day charts draw only their last few hours.
+    @Test func demoHistory_hasNoGaps() {
+        let history = DemoData.snapshot(for: .mixed, now: Date(timeIntervalSinceReferenceDate: 800_000_000)).history
+        #expect(Set(ChartGaps.runStarts(history.map(\.timestamp))).count == 1)
     }
 }
 

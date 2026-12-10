@@ -115,6 +115,35 @@ struct SurfaceSlice: Identifiable, Equatable {
     let timestamp: Date
     let key:       String
     let value:     Double
+    /// Bucket index of the first point of this slice's unbroken run of data
+    /// (see ChartGaps). Data-derived, like `id`.
+    let segment:   Int
+}
+
+// MARK: - Gaps in the history
+
+/// Where the history has no data (the Mac asleep, polling failing), charts
+/// break their lines instead of drawing a slope that never happened.
+enum ChartGaps {
+
+    /// Samples further apart than this start a new run. Polls are at most
+    /// 5 minutes apart, so 15 minutes means at least two missed.
+    static let threshold: TimeInterval = 15 * 60
+
+    /// For each timestamp (sorted ascending), the first timestamp of its run.
+    /// Use it as a chart's series key: it depends only on the data.
+    static func runStarts(_ sorted: [Date]) -> [Date] {
+        var starts: [Date] = []
+        starts.reserveCapacity(sorted.count)
+        for (i, t) in sorted.enumerated() {
+            if i > 0, t.timeIntervalSince(sorted[i - 1]) <= threshold {
+                starts.append(starts[i - 1])
+            } else {
+                starts.append(t)
+            }
+        }
+        return starts
+    }
 }
 
 enum SurfaceStack {
@@ -146,27 +175,34 @@ enum SurfaceStack {
 
     /// share / sum(shares) × sevenDayPct for each surface of each kept point.
     /// Keeps the last point per bucket; skips points without shares or a total,
-    /// and points whose shares are all 0 while the week has usage.
+    /// and points whose shares are all 0 while the week has usage. Runs (see
+    /// ChartGaps) are found before `since` cuts the history, so a run keeps
+    /// its segment id as the window slides.
     static func slices(from points: [UsageDataPoint], since: Date) -> [SurfaceSlice] {
-        var lastInBucket: [Int: UsageDataPoint] = [:]
-        for p in points where p.timestamp >= since && p.sevenDayPct != nil && p.surfaceShares != nil {
+        let usable = points.filter { p in
+            guard let pct = p.sevenDayPct, let shares = p.surfaceShares else { return false }
             // No shares but some usage means the split is unknown, not zero:
             // drawing it as 0 would put the stack under the Total line.
-            let sum = p.surfaceShares!.values.reduce(0, +)
-            if sum == 0 && p.sevenDayPct! > 0 { continue }
-            let b = bucketIndex(p.timestamp)
-            if let existing = lastInBucket[b], existing.timestamp > p.timestamp { continue }
-            lastInBucket[b] = p
-        }
-        let keys = ordered(lastInBucket.values.flatMap { $0.surfaceShares!.keys })
+            return !(shares.values.reduce(0, +) == 0 && pct > 0)
+        }.sorted { $0.timestamp < $1.timestamp }
+        let runStarts = ChartGaps.runStarts(usable.map(\.timestamp))
 
-        return lastInBucket.sorted { $0.key < $1.key }.flatMap { b, p -> [SurfaceSlice] in
+        // Ascending order, so the last point written to a bucket is its latest.
+        var lastInBucket: [Int: (point: UsageDataPoint, segment: Int)] = [:]
+        for (p, start) in zip(usable, runStarts) where p.timestamp >= since {
+            lastInBucket[bucketIndex(p.timestamp)] = (p, bucketIndex(start))
+        }
+        let keys = ordered(lastInBucket.values.flatMap { $0.point.surfaceShares!.keys })
+
+        return lastInBucket.sorted { $0.key < $1.key }.flatMap { b, entry -> [SurfaceSlice] in
+            let p = entry.point
             let shares = p.surfaceShares!
             let sum = shares.values.reduce(0, +)
             return keys.map { key in
                 let share = shares[key] ?? 0
                 let value = sum > 0 ? share / sum * p.sevenDayPct! : 0
-                return SurfaceSlice(id: "\(b)-\(key)", timestamp: p.timestamp, key: key, value: value)
+                return SurfaceSlice(id: "\(b)-\(key)", timestamp: p.timestamp, key: key, value: value,
+                                    segment: entry.segment)
             }
         }
     }

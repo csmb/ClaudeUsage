@@ -139,16 +139,22 @@ struct PopoverView: View {
         }
     }
 
+    /// The last `hours` of one field, each point tagged with the start of its
+    /// unbroken run (see ChartGaps). Runs are found over the whole history,
+    /// before the cut, so series keys never follow the clock. Points without
+    /// a value are left out rather than drawn as 0.
     private func chartPoints(
         field: KeyPath<UsageDataPoint, Double?>,
         hours: Double
-    ) -> [(timestamp: Date, pct: Double)] {
-        let cutoff = Date().addingTimeInterval(-hours * 3600)
-        return state.usageHistory
-            .filter { $0.timestamp >= cutoff }
-            .map { pt in
-                (timestamp: pt.timestamp, pct: pt[keyPath: field] ?? 0.0)
-            }
+    ) -> [ChartPoint] {
+        let cutoff = now.addingTimeInterval(-hours * 3600)
+        let valued = state.usageHistory.compactMap { pt in
+            pt[keyPath: field].map { (timestamp: pt.timestamp, pct: $0) }
+        }
+        let starts = ChartGaps.runStarts(valued.map(\.timestamp))
+        return zip(valued, starts)
+            .filter { $0.0.timestamp >= cutoff }
+            .map { (timestamp: $0.0.timestamp, pct: $0.0.pct, segment: $0.1) }
     }
 
     // MARK: - States
@@ -194,12 +200,15 @@ struct PopoverView: View {
 
 // MARK: - UsageCard
 
+/// One history value, with the start of its unbroken run as its series key.
+typealias ChartPoint = (timestamp: Date, pct: Double, segment: Date)
+
 struct UsageCard: View {
 
     let label:         String
     let window:        UsageWindow
     let now:           Date
-    let chartData:     [(timestamp: Date, pct: Double)]
+    let chartData:     [ChartPoint]
     let windowHours:   Double
     var showCountdown: Bool = true
     /// Only the 7 Day card passes this; it enables the Total / By surface toggle.
@@ -310,7 +319,7 @@ struct UsageCard: View {
 
 struct UsageChartView: View {
 
-    let data: [(timestamp: Date, pct: Double)]
+    let data: [ChartPoint]
     let domainStart: Date
     let domainEnd: Date
     let accentColor: Color
@@ -401,19 +410,24 @@ struct UsageChartView: View {
     private var baseChart: some View {
         Chart {
             ForEach(data, id: \.timestamp) { point in
+                // A series per unbroken run, so gaps stay gaps. Monotone
+                // curves never overshoot the data, unlike Catmull-Rom, which
+                // bulged above and below a reset cliff.
                 AreaMark(
                     x: .value("Time", plotted(point.timestamp)),
-                    y: .value("Usage %", point.pct)
+                    y: .value("Usage %", point.pct),
+                    series: .value("Run", point.segment)
                 )
                 .foregroundStyle(usageGradient.opacity(0.2))
-                .interpolationMethod(.catmullRom)
+                .interpolationMethod(.monotone)
 
                 LineMark(
                     x: .value("Time", plotted(point.timestamp)),
-                    y: .value("Usage %", point.pct)
+                    y: .value("Usage %", point.pct),
+                    series: .value("Run", point.segment)
                 )
                 .foregroundStyle(usageGradient)
-                .interpolationMethod(.catmullRom)
+                .interpolationMethod(.monotone)
             }
 
             if let latest = data.last {
@@ -579,13 +593,16 @@ struct SurfaceChartView: View {
         let colors = SurfaceStack.colors(for: keys)
         return Chart {
             ForEach(slices) { s in
+                // A series per surface per unbroken run, so gaps stay gaps.
+                // Linear, so stacked layers can't cross between samples.
                 AreaMark(
                     x: .value("Time", s.timestamp),
                     y: .value("Usage %", s.value),
+                    series: .value("Series", "\(s.segment)-\(s.key)"),
                     stacking: .standard
                 )
                 .foregroundStyle(by: .value("Surface", s.key))
-                .interpolationMethod(.catmullRom)
+                .interpolationMethod(.linear)
             }
             if let t = hoverTime {
                 RuleMark(x: .value("Hover", t))

@@ -92,7 +92,8 @@ enum DemoData {
 
     /// Sampled densely over the last five hours (the 5h and Last Hour charts
     /// need smooth lines) and coarsely before that (the 7d chart only needs
-    /// shape).
+    /// shape), but never further apart than ChartGaps.threshold, or the charts
+    /// would break the history into dots.
     private static func history(
         recipe r: Recipe,
         now: Date,
@@ -105,7 +106,7 @@ enum DemoData {
         let fineFrom = now.addingTimeInterval(-fiveHourWindow)
         while t < fineFrom {
             timestamps.append(t)
-            t = t.addingTimeInterval(30 * 60)
+            t = t.addingTimeInterval(10 * 60)
         }
         t = fineFrom
         while t < now {

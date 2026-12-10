@@ -314,7 +314,7 @@ struct UsageChartViewTests {
     }
 
     private func chart(hours: Double, now: Date) -> UsageChartView {
-        UsageChartView(data: [(timestamp: now, pct: 10)],
+        UsageChartView(data: [(timestamp: now, pct: 10, segment: now)],
                        domainStart: now.addingTimeInterval(-hours * 3600), domainEnd: now,
                        accentColor: .green, height: 60, windowHours: hours, compact: hours <= 1)
     }
@@ -561,6 +561,23 @@ struct HoverLabelTests {
         #expect(UsageChartView.hoverLabel(31.3) == "31.3%")
         #expect(UsageChartView.hoverLabel(32) == "32%")
         #expect(UsageChartView.hoverLabel(31.96) == "32%")
+    }
+}
+
+// MARK: - Chart gaps
+
+/// Lines used to bridge hours with no data (sleep), drawing usage that never
+/// happened. A run breaks where samples are more than 15 minutes apart.
+struct ChartGapsTests {
+
+    private func dates(_ ts: [TimeInterval]) -> [Date] { ts.map { Date(timeIntervalSinceReferenceDate: $0) } }
+
+    @Test @MainActor func runsBreakAfterLongGaps() {
+        #expect(ChartGaps.runStarts(dates([0, 300, 600, 2400, 2700])) == dates([0, 0, 0, 2400, 2400]))
+    }
+
+    @Test @MainActor func gapOfExactlyThreshold_doesNotBreak() {
+        #expect(ChartGaps.runStarts(dates([0, 900])) == dates([0, 0]))
     }
 }
 
