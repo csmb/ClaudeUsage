@@ -142,22 +142,22 @@ struct SecurityOutputDecodeTests {
 /// keychain, so the login keychain is never touched.
 struct SecurityToolReadTests {
 
-    @Test @MainActor func readsStoredValue() throws {
+    @Test @MainActor func readsStoredValue() async throws {
         let keychain = try ThrowawayKeychain()
         defer { keychain.remove() }
         try keychain.addGenericPassword(service: "svc", account: "acct", value: #"{"a":"é"}"#)
 
-        let data = try KeychainService.readItem(service: "svc", account: "acct", keychain: keychain.path)
+        let data = try await KeychainService.readItem(service: "svc", account: "acct", keychain: keychain.path)
 
         #expect(data == Data(#"{"a":"é"}"#.utf8))
     }
 
-    @Test @MainActor func missingItem_throwsItemNotFound() throws {
+    @Test @MainActor func missingItem_throwsItemNotFound() async throws {
         let keychain = try ThrowawayKeychain()
         defer { keychain.remove() }
 
-        let error = #expect(throws: KeychainError.self) {
-            try KeychainService.readItem(service: "svc", account: "acct", keychain: keychain.path)
+        let error = await #expect(throws: KeychainError.self) {
+            try await KeychainService.readItem(service: "svc", account: "acct", keychain: keychain.path)
         }
         guard case .itemNotFound? = error else {
             Issue.record("expected .itemNotFound, got \(String(describing: error))")
@@ -165,22 +165,21 @@ struct SecurityToolReadTests {
         }
     }
 
-    /// Reads run on the main actor. Waiting must not spin the main run loop,
-    /// or timers, UI events and XCTest itself run inside a half-finished
-    /// refresh — which deadlocked the test host.
-    @Test @MainActor func read_doesNotRunOtherMainRunLoopWork() throws {
+    /// The read used to block the main thread (up to its 5 s timeout) while
+    /// security(1) ran. It must leave the main actor free meanwhile.
+    @Test @MainActor func read_letsTheMainActorRunMeanwhile() async throws {
         let keychain = try ThrowawayKeychain()
         defer { keychain.remove() }
         try keychain.addGenericPassword(service: "svc", account: "acct", value: "{}")
 
-        // Main-thread only: the block and the test both run there.
-        final class Probe: @unchecked Sendable { var reading = true, ranDuringRead = false }
-        let probe = Probe()
-        RunLoop.main.perform { if probe.reading { probe.ranDuringRead = true } }
-        _ = try KeychainService.readItem(service: "svc", account: "acct", keychain: keychain.path)
-        probe.reading = false
+        @MainActor final class Order { var events: [String] = [] }
+        let order = Order()
+        let other = Task { @MainActor in order.events.append("main") }
+        _ = try await KeychainService.readItem(service: "svc", account: "acct", keychain: keychain.path)
+        order.events.append("read")
+        await other.value
 
-        #expect(!probe.ranDuringRead)
+        #expect(order.events == ["main", "read"])
     }
 }
 
@@ -578,7 +577,7 @@ private struct ThrowawayKeychain {
         process.arguments = arguments
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
-        let exited = DispatchSemaphore(value: 0)   // not waitUntilExit(): see above
+        let exited = DispatchSemaphore(value: 0)   // not waitUntilExit(): it spins the run loop
         process.terminationHandler = { _ in exited.signal() }
         try process.run()
         exited.wait()

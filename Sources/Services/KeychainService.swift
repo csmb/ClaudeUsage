@@ -19,8 +19,10 @@ import Foundation
 /// way. Hardening: absolute executable path (sealed system volume, no PATH
 /// lookup), arguments passed as an array (no shell), the secret returned on
 /// stdout (never on a command line), a timeout, and the output never logged.
+/// The read runs off the main thread, so a slow or stuck security(1) can't
+/// freeze the menu bar.
 
-enum KeychainError: LocalizedError {
+nonisolated enum KeychainError: LocalizedError {
     case itemNotFound
     case unexpectedData
     case decodingFailed(Error)
@@ -66,12 +68,12 @@ struct KeychainService {
     /// and rotates it (single-use), so any refresh token we cached would be
     /// invalidated out from under us. Reading the CLI's item directly always
     /// yields the current, live token.
-    static func loadCredentials() throws -> OAuthCredentials {
+    static func loadCredentials() async throws -> OAuthCredentials {
         if let cached = memoryCache, !cached.needsReread() {
             return cached
         }
 
-        let data = try readRawData(service: claudeCodeService)
+        let data = try await readRawData(service: claudeCodeService)
         do {
             let wrapper = try JSONDecoder().decode(ClaudeKeychainWrapper.self, from: data)
             let credentials = wrapper.claudeAiOauth.toCredentials()
@@ -91,19 +93,34 @@ struct KeychainService {
     // MARK: - Claude Code keychain access
 
     /// Reads Claude Code's item, matched on the same service + account the CLI writes.
-    private static func readRawData(service: String) throws -> Data {
-        try readItem(service: service, account: NSUserName())
+    private static func readRawData(service: String) async throws -> Data {
+        try await readItem(service: service, account: NSUserName())
     }
 
     /// Longest we wait for security(1). A read normally takes ~20 ms; the
     /// Claude Code CLI gives up on the same call after 2 s.
-    private static let securityTimeout: TimeInterval = 5
+    nonisolated private static let securityTimeout: TimeInterval = 5
 
     /// Reads a generic password by running
     /// `/usr/bin/security find-generic-password -s <service> -a <account> -w`.
     /// `keychain` limits the search to one keychain file; nil searches the
     /// user's keychain list.
-    static func readItem(service: String, account: String, keychain: String? = nil) throws -> Data {
+    ///
+    /// The caller's actor is free while security(1) runs: the blocking wait
+    /// happens on a global queue. On the main actor that means other work can
+    /// run meanwhile, as during any await; `AppState.refresh()` guards against
+    /// re-entry with `isLoading`.
+    nonisolated static func readItem(service: String, account: String, keychain: String? = nil) async throws -> Data {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(with: Result {
+                    try readItemBlocking(service: service, account: account, keychain: keychain)
+                })
+            }
+        }
+    }
+
+    nonisolated private static func readItemBlocking(service: String, account: String, keychain: String?) throws -> Data {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
         process.arguments = ["find-generic-password", "-s", service, "-a", account, "-w"]
@@ -111,9 +128,8 @@ struct KeychainService {
         let stdout = Pipe()
         process.standardOutput = stdout
         process.standardError  = FileHandle.nullDevice
-        // Wait on the termination handler, not waitUntilExit(): that spins the
-        // run loop, so timers, UI events or XCTest would run inside a
-        // half-finished refresh on the main actor.
+        // Wait on the termination handler, not waitUntilExit(), which spins
+        // the current run loop.
         let exited = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in exited.signal() }
 
@@ -142,7 +158,7 @@ struct KeychainService {
     /// the whole value as lowercase hex (SecurityTool's keychain_find.c).
     /// Claude Code's item always holds a JSON object, so output starting with
     /// "{" was printed verbatim and anything else must be the hex form.
-    static func decodeSecurityOutput(_ output: Data) throws -> Data {
+    nonisolated static func decodeSecurityOutput(_ output: Data) throws -> Data {
         guard let text = String(data: output, encoding: .utf8)?.trimmingCharacters(in: .newlines),
               !text.isEmpty else {
             throw KeychainError.unexpectedData
@@ -161,7 +177,7 @@ struct KeychainService {
         return bytes
     }
 
-    private static func hexValue(_ digit: UInt8) -> UInt8? {
+    nonisolated private static func hexValue(_ digit: UInt8) -> UInt8? {
         switch digit {
         case UInt8(ascii: "0")...UInt8(ascii: "9"): return digit - UInt8(ascii: "0")
         case UInt8(ascii: "a")...UInt8(ascii: "f"): return digit - UInt8(ascii: "a") + 10

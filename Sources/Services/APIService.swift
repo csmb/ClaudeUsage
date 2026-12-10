@@ -117,7 +117,7 @@ final class APIService {
     private func fetchUsageOnce(isRetry: Bool) async throws -> UsageFetchResult {
         let credentials: OAuthCredentials
         do {
-            credentials = try KeychainService.loadCredentials()
+            credentials = try await KeychainService.loadCredentials()
         } catch {
             throw APIError.noCredentials(error)
         }
