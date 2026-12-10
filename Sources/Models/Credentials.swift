@@ -5,13 +5,20 @@ struct OAuthCredentials {
     let refreshToken: String?
     let expiresAt:    Date?
 
-    /// Returns true if the token is present and not expired (with 5-minute buffer).
-    var isValid: Bool {
-        guard !accessToken.isEmpty else { return false }
-        if let exp = expiresAt {
-            return exp.timeIntervalSinceNow > 300
-        }
-        return true
+    /// Empty, or past its expiry by the clock: the API would refuse it, so
+    /// there's no point sending it.
+    func isExpired(at now: Date = Date()) -> Bool {
+        guard !accessToken.isEmpty else { return true }
+        guard let exp = expiresAt else { return false }
+        return exp <= now
+    }
+
+    /// Expired or within 5 minutes of it: time to re-read the keychain for a
+    /// fresher token. Until it has actually expired it is still sent.
+    func needsReread(at now: Date = Date()) -> Bool {
+        if isExpired(at: now) { return true }
+        guard let exp = expiresAt else { return false }
+        return exp.timeIntervalSince(now) <= 300
     }
 
     var bearerHeader: String {

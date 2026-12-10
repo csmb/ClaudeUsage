@@ -499,6 +499,54 @@ struct StalenessTests {
     }
 }
 
+// MARK: - Token expiry
+
+/// The app refused to send a token in its last 5 minutes, and called an
+/// expired one "invalid" and said to log in again; running claude fixes it.
+struct CredentialsExpiryTests {
+
+    private let now = Date(timeIntervalSinceReferenceDate: 812_345_678)
+
+    private func creds(token: String = "t", expiresIn: TimeInterval?) -> OAuthCredentials {
+        OAuthCredentials(accessToken: token, refreshToken: nil, expiresAt: expiresIn.map { now.addingTimeInterval($0) })
+    }
+
+    @Test @MainActor func tokenInItsLastMinutes_isUsableButReread() {
+        let c = creds(expiresIn: 120)
+        #expect(!c.isExpired(at: now))
+        #expect(c.needsReread(at: now))
+    }
+
+    @Test @MainActor func freshToken_isNotReread() {
+        #expect(!creds(expiresIn: 3600).needsReread(at: now))
+    }
+
+    @Test @MainActor func pastExpiry_isExpired() {
+        #expect(creds(expiresIn: -1).isExpired(at: now))
+    }
+
+    @Test @MainActor func noExpiry_isNeverExpired() {
+        let c = creds(expiresIn: nil)
+        #expect(!c.isExpired(at: now))
+        #expect(!c.needsReread(at: now))
+    }
+
+    @Test @MainActor func emptyToken_isExpired() {
+        #expect(creds(token: "", expiresIn: 3600).isExpired(at: now))
+    }
+}
+
+struct APIErrorMessageTests {
+
+    @Test @MainActor func tokenExpired_saysToRunClaude() {
+        #expect(APIError.tokenExpired.errorDescription?.contains("Run claude") == true)
+    }
+
+    @Test @MainActor func invalidCredentials_doesNotSayExpired() {
+        #expect(APIError.invalidCredentials.errorDescription?.contains("expired") == false)
+    }
+}
+
 /// A keychain file that exists for one test. `security create-keychain` makes
 /// a legacy keychain without partition lists, which is all these tests need:
 /// they check how we drive security(1), not how macOS guards the item.

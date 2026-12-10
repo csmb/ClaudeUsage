@@ -52,6 +52,7 @@ enum APIError: LocalizedError {
     case rateLimited(retryAfter: TimeInterval)
     case decodingError(Error)
     case invalidCredentials
+    case tokenExpired
 
     var errorDescription: String? {
         switch self {
@@ -67,7 +68,10 @@ enum APIError: LocalizedError {
         case .decodingError(let err):
             return "Could not parse API response: \(err.localizedDescription)"
         case .invalidCredentials:
-            return "OAuth token is expired or invalid. Please log in to Claude Code again."
+            return "Claude Code's token was rejected. Run claude in Terminal and sign in again if it asks."
+        case .tokenExpired:
+            // The CLI refreshes the item when it runs; nothing else does.
+            return "Claude Code's sign-in has expired. Run claude in Terminal to refresh it."
         }
     }
 
@@ -118,8 +122,10 @@ final class APIService {
             throw APIError.noCredentials(error)
         }
 
-        guard credentials.isValid else {
-            throw APIError.invalidCredentials
+        // A token in its last minutes still works, so it's sent; only one
+        // past its expiry is held back.
+        guard !credentials.isExpired() else {
+            throw APIError.tokenExpired
         }
 
         var request = URLRequest(

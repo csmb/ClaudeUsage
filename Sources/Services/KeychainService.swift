@@ -58,7 +58,7 @@ struct KeychainService {
     /// Load and decode the Claude Code OAuth credentials.
     ///
     /// Resolution order:
-    /// 1. In-memory cache (present & unexpired)
+    /// 1. In-memory cache (present and more than 5 minutes from expiry)
     /// 2. Claude Code's keychain item — the source of truth
     ///
     /// We deliberately do NOT cache tokens in our own keychain item or refresh
@@ -67,7 +67,7 @@ struct KeychainService {
     /// invalidated out from under us. Reading the CLI's item directly always
     /// yields the current, live token.
     static func loadCredentials() throws -> OAuthCredentials {
-        if let cached = memoryCache, cached.isValid {
+        if let cached = memoryCache, !cached.needsReread() {
             return cached
         }
 
